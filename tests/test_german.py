@@ -336,6 +336,8 @@ def test_a_result_stays_a_result_when_the_language_changes(tmp_path):
 
 def _visible(page: str) -> str:
     text = re.sub(r'<p class="pct-note"[^>]*>.*?</p>', " ", page, flags=re.I | re.S)
+    text = re.sub(r'<details class="how">.*?</details>', " ", text, flags=re.I | re.S)
+    text = re.sub(r'<section class="how-all">.*?</section>', " ", text, flags=re.I | re.S)
     text = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.I | re.S)
     text = re.sub(r"<script\b[^>]*>.*?</script>", " ", text, flags=re.I | re.S)
     text = text.replace(DISCLAIMER, " ")
@@ -402,6 +404,8 @@ def test_german_pages_do_not_reuse_english_template_words():
         assert definition not in result
     assert "Der operative Cashflow ist der Zahlungsmittelzufluss" in result
     noted = re.sub(r'<p class="pct-note"[^>]*>.*?</p>', " ", result, flags=re.S)
+    noted = re.sub(r'<details class="how">.*?</details>', " ", noted, flags=re.S)
+    noted = re.sub(r'<section class="how-all">.*?</section>', " ", noted, flags=re.S)
     assert "geteilt durch" in result
     assert "Net debt" not in noted
     assert "divided by" not in noted

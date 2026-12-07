@@ -64,7 +64,7 @@ class _Printed(HTMLParser):
         classes = set(ad.get("class", "").split())
         parent_hidden = self._stack[-1][2] if self._stack else False
         hidden = parent_hidden or tag in {"head", "style", "script", "form", "input"}
-        if classes & {"top", "next", "lang", "print-row", "change"}:
+        if classes & {"top", "next", "lang", "print-row", "change", "how"}:
             hidden = True
         if tag == "p" and ad.get("data-template") == "LIMIT" and "limit-once" not in classes:
             hidden = True
@@ -123,10 +123,11 @@ def test_print_css_and_the_print_button_call_the_local_dialog():
     assert "button.print { min-height: 64px;" in page
 
 
-def test_the_percent_note_is_on_the_screen_and_in_the_print():
+def test_the_percent_note_is_folded_on_the_screen_and_printed_once():
     filing, page = _page()
     css = _print_css(page)
-    assert ".pct-note { display: block !important; }" in css
+    assert "details.how { display: none !important; }" in css
+    assert "section.how-all { display: block;" in css
     assert ".pct-note { display: none" not in page
     face = re.search(r'<div class="cmp-slot">(.*?)</div>', page, flags=re.S)
     assert face is not None

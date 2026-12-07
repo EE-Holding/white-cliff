@@ -599,6 +599,100 @@ def _percent_fields(label: str, current: Cell, prior: Cell, display: str) -> dic
     return fields
 
 
+def _mid_sentence(label: str) -> str:
+    """A line name that starts with an article reads in lower case inside a sentence."""
+    for article in ("The ", "A ", "An "):
+        if label.startswith(article):
+            return article.lower() + label[len(article):]
+    return label
+
+
+def how_we_got_this(notes: str) -> str:
+    """The notes stay folded behind one control until the reader opens it."""
+    if not notes.strip():
+        return ""
+    title = html.escape(ui("how_we_got_this"))
+    return f'<details class="how"><summary>{title}</summary>\n{notes}</details>\n'
+
+
+def _margin_note_name(label: str) -> str:
+    """The short English margin name, such as Gross margin, for the card label."""
+    from white_cliff.lexicon import STRINGS
+
+    for ident in ("U8.lbl.gross_margin", "U8.lbl.operating_margin", "U8.lbl.net_margin"):
+        english, other = STRINGS[ident]
+        if label in (english, other):
+            return english.split(":", 1)[0].strip()
+    return ""
+
+
+def margin_note_gaps(note: str) -> set[str]:
+    """What a percentage-point note still lacks: the formula, the line, or both dates."""
+    plain = re.sub(r"<[^>]+>", " ", html.unescape(note))
+    plain = plain.replace("\u00a0", " ")
+    plain = re.sub(r"\s+", " ", plain).strip()
+    missing: set[str] = set()
+    found = re.fullmatch(
+        r"It is calculated as the (.+?) figure minus the (.+?) figure, using "
+        r"(.+?) of (-?[0-9.,]+) percent for (.+?) and (.+?) of (-?[0-9.,]+) percent for (.+?)\.",
+        plain,
+    )
+    if found is None:
+        return {"formula", "label", "date"}
+    period, period_prior, name, _now, period_again, name_again, _then, prior_again = found.groups()
+    if name != name_again or re.search(r"[A-Za-z]", name) is None:
+        missing.add("label")
+    dated = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}"
+    for item in (period, period_prior, period_again, prior_again):
+        if re.fullmatch(dated, item) is None:
+            missing.add("date")
+    if period != period_again or period_prior != prior_again or period == period_prior:
+        missing.add("date")
+    return missing
+
+
+def _margin_note(label: str, current: Cell, prior: Cell, display: str) -> tuple[str, str] | None:
+    """The percentage-point change as one note: both shown margins, both dates, both links."""
+    name = _margin_note_name(label)
+    if (
+        not name
+        or current.fact is None
+        or prior.fact is None
+        or current.value is None
+        or prior.value is None
+        or not current.period_end
+        or not prior.period_end
+    ):
+        return None
+    try:
+        period = _note_date(current.period_end)
+        period_prior = _note_date(prior.period_end)
+    except (ValueError, IndexError):
+        return None
+    current_href = fact_href(current.fact)
+    prior_href = fact_href(prior.fact)
+    if not current_href.startswith("https://www.sec.gov/") or not prior_href.startswith("https://www.sec.gov/"):
+        return None
+    if current_href == prior_href or period == period_prior:
+        return None
+    current_shown = _note_amount(current.value, "percent")
+    prior_shown = _note_amount(prior.value, "percent")
+    sentence = (
+        f"It is calculated as the {html.escape(period)} figure minus the "
+        f"{html.escape(period_prior)} figure, using {html.escape(name)} of "
+        f'<a href="{html.escape(current_href, quote=True)}">{html.escape(current_shown)}</a> '
+        f"for {html.escape(period)} and {html.escape(name)} of "
+        f'<a href="{html.escape(prior_href, quote=True)}">{html.escape(prior_shown)}</a> '
+        f"for {html.escape(period_prior)}."
+    )
+    if margin_note_gaps(sentence):
+        return None
+    digest = hashlib.sha256(f"margin|{current_href}|{prior_href}|{display}".encode()).hexdigest()[:16]
+    note_id = "pp-" + digest
+    link = f'<a class="pct" href="#{note_id}">{html.escape(display)}</a>'
+    return link, f'<p class="pp-note" id="{note_id}">{sentence}</p>\n'
+
+
 def _percent_sentence(fields: dict[str, str]) -> str:
     """The cleared formula. Each amount is its own filing link."""
     current_link = (
@@ -611,7 +705,7 @@ def _percent_sentence(fields: dict[str, str]) -> str:
     )
     period = html.escape(fields["period"])
     period_prior = html.escape(fields["period_prior"])
-    label = html.escape(fields["label"])
+    label = html.escape(_mid_sentence(fields["label"]))
     return (
         "It is calculated as the change from "
         f"{period_prior} to {period}, divided by the {period_prior} figure, using "
@@ -1375,7 +1469,7 @@ def _margin_lines(current: Cell, prior: Cell) -> list[list[tuple]]:
     return [[("text", f"It {verb} "), linked, ("text", " from "), period, ("text", ".")]]
 
 
-def _margin_clause(current: Cell, prior: Cell, spoken: str) -> tuple[str, str] | None:
+def _margin_clause(current: Cell, prior: Cell, spoken: str, label: str = "") -> tuple[str, str] | None:
     if (
         not spoken
         or not prior.available
@@ -1392,7 +1486,13 @@ def _margin_clause(current: Cell, prior: Cell, spoken: str) -> tuple[str, str] |
         if german():
             return "unchanged", "blieb unverändert gegenüber " + period
         return "unchanged", "was unchanged from " + period
-    linked = _anchor("pct", show_measure(abs(delta), "percentage points"), fact_href(current.fact))
+    display = show_measure(abs(delta), "percentage points")
+    noted = _margin_note(label, current, prior, display)
+    if noted is None:
+        linked = _anchor("pct", display, fact_href(current.fact))
+    else:
+        linked, note = noted
+        _attach_note(note)
     if german():
         verb = "stieg" if delta > 0 else "sank"
         return "change", f"{verb} um {linked} gegenüber {period}"
@@ -1400,8 +1500,9 @@ def _margin_clause(current: Cell, prior: Cell, spoken: str) -> tuple[str, str] |
     return "change", f"{verb} {linked} from {period}"
 
 
-def _margin_short(current: Cell, last: Cell | None, year: Cell | None, form: str) -> str:
+def _margin_short(current: Cell, last: Cell | None, year: Cell | None, form: str, label: str = "") -> str:
     clauses: list[str] = []
+    _OPEN_NOTES.clear()
     dated = False
     for column, cell in (("c1", last), ("c2", year)):
         if cell is None:
@@ -1409,20 +1510,22 @@ def _margin_short(current: Cell, last: Cell | None, year: Cell | None, form: str
         if cell.available and cell.fact is not None and column_header(cell.kind, cell.period_start, cell.period_end):
             dated = True
         head = EN["prior_quarter"] if column == "c1" else _right_head(cell, current.fact, form)
-        clause = _margin_clause(current, cell, _phrase_for(head))
+        clause = _margin_clause(current, cell, _phrase_for(head), label)
         if clause is not None:
             clauses.append(clause[1])
     if not dated or not clauses:
         return ""
     body = (" und " if german() else " and ").join(clauses)
     lead = "Der Wert " if german() else "It "
-    return f'<div class="cmp-slot"><p class="cmp" data-template="U8">{lead}{body}.</p></div>\n'
+    notes = how_we_got_this("".join(_OPEN_NOTES))
+    _OPEN_NOTES.clear()
+    return f'<div class="cmp-slot"><p class="cmp" data-template="U8">{lead}{body}.</p>\n{notes}</div>\n'
 
 
 def _short_line(label, current, last, year, measure, form, chunks: list[str]) -> str:
     """S1 on a card that shows an H1 head with its date. Both zeros stay on C3."""
     if measure == "margin":
-        return _margin_short(current, last, year, form)
+        return _margin_short(current, last, year, form, label)
     clauses: list[tuple[str, str]] = []
     _OPEN_NOTES.clear()
     dated = False
@@ -1442,7 +1545,7 @@ def _short_line(label, current, last, year, measure, form, chunks: list[str]) ->
         notes = "".join(_OPEN_NOTES)
         _OPEN_NOTES.clear()
         lead = "Der Wert " if german() else "It "
-        return f'<div class="cmp-slot"><p class="cmp" data-template="S1">{lead}{body}.</p>\n{notes}</div>\n'
+        return f'<div class="cmp-slot"><p class="cmp" data-template="S1">{lead}{body}.</p>\n{how_we_got_this(notes)}</div>\n'
     if dated and len(clauses) == 1 and clauses[0][0] == "unchanged":
         lead = "Der Wert " if german() else "It "
         return f'<div class="cmp-slot"><p class="cmp" data-template="S1">{lead}{clauses[0][1]}.</p></div>\n'

@@ -41,7 +41,8 @@ def _html(current, last, year, measure="money", role="revenue", form=""):
 def _short(html_text: str) -> str:
     match = re.search(r'<div class="cmp-slot">(.*?)</div>', html_text, flags=re.S)
     assert match is not None
-    slot = re.sub(r'<p class="pct-note".*?</p>', "", match.group(1), flags=re.S)
+    slot = re.sub(r'<details class="how">.*?</details>', "", match.group(1), flags=re.S)
+    slot = re.sub(r'<p class="pct-note".*?</p>', "", slot, flags=re.S)
     return re.sub(r"[ \t\n\r\f\v]+", " ", re.sub(r"<[^>]+>", "", slot)).strip()
 
 

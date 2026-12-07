@@ -360,8 +360,15 @@ def _shell(
         ".change-line { margin: 12px 0 0; font-size: 18px; line-height: 27px; color: #3a3a3c; "
         "font-weight: 400; }\n"
         ".change-line a { color: #0a4b8f; text-decoration: none; white-space: nowrap; }\n"
-        ".pct-note { display: block; margin: 8px 0 0; font-size: 18px; line-height: 27px; }\n"
-        ".pct-note a + a { margin-left: 16px; }\n"
+        ".pct-note, .pp-note { display: block; margin: 8px 0 0; font-size: 18px; line-height: 27px; }\n"
+        ".pct-note a + a, .pp-note a + a { margin-left: 16px; }\n"
+        "details.how { margin: 4px 0 0; }\n"
+        "details.how > summary { display: list-item; min-height: 44px; padding: 8px 0; "
+        "color: #0a4b8f; font-size: 18px; line-height: 28px; font-weight: 600; }\n"
+        "details.how > summary:focus-visible { outline: 3px solid #0a4b8f; outline-offset: 2px; "
+        "border-radius: 4px; }\n"
+        "details.how[open] > summary { margin-bottom: 0; }\n"
+        "section.how-all { display: none; }\n"
         ".detail { display: grid; grid-template-rows: 0fr; opacity: 0; "
         "transition: grid-template-rows 300ms var(--ease-standard), opacity 300ms var(--ease-standard); }\n"
         ".detail.open { grid-template-rows: 1fr; opacity: 1; }\n"
@@ -440,6 +447,10 @@ def _shell(
         "@media (max-width: 360px) {\n"
         "  .big a, .big a.figure { white-space: normal; }\n"
         "}\n"
+        "@media (max-width: 480px) {\n"
+        "  .change-line a, .cmp a, .pct-note a, .pp-note a { white-space: normal; "
+        "overflow-wrap: anywhere; }\n"
+        "}\n"
         "@media (prefers-reduced-motion: reduce) {\n"
         "  .column, html[data-lang-set] .column, .failure, .steps, .steps.open, .steps.leave, "
         "  body.result .hero, .card, .fill, "
@@ -516,8 +527,17 @@ def _shell(
         "  .bar-track { height: 8px; margin-top: 2px; }\n"
         "  h3, .marker, .explain, .quality { font-size: 13px; line-height: 16px; }\n"
         "  .sources { margin-top: 10px; }\n"
+        "  .sources ul { margin: 0; padding: 0 0 0 16px; }\n"
+        "  .sources li { font-size: 11px; line-height: 14px; margin-top: 3px; }\n"
         "  .filing a, .change a { min-height: 0; padding: 0; font-size: 12px; line-height: 16px; }\n"
-        "  .pct-note { display: block !important; }\n"
+        "  details.how { display: none !important; }\n"
+        "  section.how-all { display: block; margin-top: 10px; }\n"
+        "  section.how-all ul { margin: 0; padding: 0 0 0 16px; }\n"
+        "  section.how-all .how-figure { font-weight: 700; }\n"
+        "  section.how-all li { font-size: 11px; line-height: 14px; margin: 0 0 3px; "
+        "break-inside: avoid; page-break-inside: avoid; }\n"
+        "  table.print-sheet > tbody > tr:has(section.how-all) { break-inside: auto; "
+        "page-break-inside: auto; }\n"
         "}\n"
         "</style>\n"
         f"{_print_sheet(inner, disclaimer) if result else _column(inner)}"
@@ -676,6 +696,17 @@ def _shell(
         "      say(closed);\n"
         "    });\n"
         "  }, 2000);\n"
+        "  function reveal(id) {\n"
+        "    var note = id ? document.getElementById(id) : null;\n"
+        '    var folded = note ? note.closest("details.how") : null;\n'
+        "    if (folded) folded.open = true;\n"
+        "  }\n"
+        '  document.addEventListener("click", function (event) {\n'
+        '    var link = event.target.closest ? event.target.closest("a.pct") : null;\n'
+        '    var href = link ? link.getAttribute("href") || "" : "";\n'
+        '    if (href.charAt(0) === "#") reveal(href.slice(1));\n'
+        "  });\n"
+        "  if (location.hash) reveal(location.hash.slice(1));\n"
         '  document.querySelectorAll("button.tap").forEach(function (button) {\n'
         '    button.addEventListener("click", function () {\n'
         '      var panel = document.getElementById(button.getAttribute("aria-controls"));\n'
@@ -1349,6 +1380,38 @@ def _source_section(filing_url: str, *chunks: str) -> str:
     )
 
 
+_FOLDED = re.compile(r'<details class="how">(.*?)</details>', re.S)
+_NOTE = re.compile(r'<p class="(?:pct-note|pp-note)" id="([^"]+)">(.*?)</p>', re.S)
+
+
+def _how_appendix(rows: str) -> str:
+    """Print shows each folded note once, at the end, instead of on every card."""
+    seen: set[str] = set()
+    items: list[str] = []
+    for folded in _FOLDED.finditer(rows):
+        for note in _NOTE.finditer(folded.group(1)):
+            note_id, sentence = note.group(1), note.group(2)
+            shown = re.search(rf'<a class="pct" href="#{re.escape(note_id)}">([^<]+)</a>', rows)
+            if shown is None:
+                continue
+            key = shown.group(1) + "|" + re.sub(r"\s+", " ", sentence)
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append(f'<li><span class="how-figure">{shown.group(1)}.</span> {sentence}</li>\n')
+    if not items:
+        return ""
+    title = html.escape(ui("how_we_got_this"))
+    return (
+        '<section class="how-all">\n'
+        f"<h2>{title}</h2>\n"
+        "<ul>\n"
+        f"{''.join(items)}"
+        "</ul>\n"
+        "</section>\n"
+    )
+
+
 def _print_button() -> str:
     label = phrase("PRINT.button")
     return (
@@ -1428,6 +1491,7 @@ def result_page(
         + rows
         + quality
         + filing
+        + _how_appendix(rows)
         + _source_section(url, rows, quality, filing)
         + '<div class="next">\n'
         + _report_link()

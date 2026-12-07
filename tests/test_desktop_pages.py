@@ -22,7 +22,7 @@ from white_cliff.desktop_copy import (
     SEVERAL,
 )
 from white_cliff.disclaimer import ISSUE_URL, ensure_safe_output
-from white_cliff.wording import CAUSES, FRAME, LIMIT, WHY
+from white_cliff.wording import CAUSES, FRAME, LIMIT, WHY, margin_note_gaps
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import (
     _choice_label,
@@ -153,9 +153,12 @@ def test_pinned_explanations_match_and_keep_the_guard():
                 continue
             if target.startswith("#"):
                 note_id = target[1:]
-                assert re.fullmatch(r"pct-[0-9a-f]+", note_id)
-                note = re.search(rf'<p class="pct-note" id="{note_id}">(.*?)</p>', page, flags=re.S)
+                assert re.fullmatch(r"(?:pct|pp)-[0-9a-f]+", note_id)
+                kind = "pp-note" if note_id.startswith("pp-") else "pct-note"
+                note = re.search(rf'<p class="{kind}" id="{note_id}">(.*?)</p>', page, flags=re.S)
                 assert note is not None
+                if kind == "pp-note":
+                    assert margin_note_gaps(note.group(1)) == set()
                 note_links = re.findall(r'href="([^"]+)"', note.group(1))
                 assert len(note_links) == 2
                 assert all(

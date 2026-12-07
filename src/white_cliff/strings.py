@@ -7,6 +7,7 @@ EN = {
     "app_name": "White Cliff",
     "bar_chart": "Bar chart.",
     "explain": "Explain",
+    "how_we_got_this": "How we got this",
     "the_filing": "The filing",
     "change_identity": "Change my name and email",
     "company_or_ticker": "Company name or ticker",

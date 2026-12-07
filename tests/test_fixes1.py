@@ -124,6 +124,8 @@ def test_german_pages_do_not_use_an_english_explain_sentence():
             )
         visible = re.sub(r"<h1\b[^>]*>.*?</h1>", " ", page, flags=re.S)
         visible = re.sub(r'<p class="pct-note"[^>]*>.*?</p>', " ", visible, flags=re.S)
+        visible = re.sub(r'<details class="how">.*?</details>', " ", visible, flags=re.S)
+        visible = re.sub(r'<section class="how-all">.*?</section>', " ", visible, flags=re.S)
         visible = re.sub(r'data-template="E3".*?</p>', " ", visible, flags=re.S)
         visible = re.sub(r"<style\b[^>]*>.*?</style>", " ", visible, flags=re.S)
         visible = re.sub(r"<script\b[^>]*>.*?</script>", " ", visible, flags=re.S)
