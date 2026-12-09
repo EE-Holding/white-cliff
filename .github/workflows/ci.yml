@@ -71,6 +71,8 @@ jobs:
           ditto -c -k --keepParent "$stage" "$stage.zip"
           python3 scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
+      - name: No German in the download
+        run: python3 scripts/scan_german.py "$(ls WhiteCliff-Mac-*.zip)"
       - name: Show the old certificate failure
         run: |
           saved_file="${SSL_CERT_FILE-}"
@@ -132,6 +134,8 @@ jobs:
           ditto -c -k --keepParent "$stage" "$stage.zip"
           python3 scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
+      - name: No German in the download
+        run: python3 scripts/scan_german.py "$(ls WhiteCliff-Mac-*.zip)"
       - name: Show the old certificate failure
         run: |
           saved_file="${SSL_CERT_FILE-}"
@@ -195,6 +199,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $hash = (Get-FileHash "WhiteCliff-Windows.zip" -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "SHA256SUMS" -Value "$hash  WhiteCliff-Windows.zip" -Encoding ascii
+      - name: No German in the download
+        run: python scripts/scan_german.py WhiteCliff-Windows.zip
       - name: Start and quit
         timeout-minutes: 8
         run: python scripts/smoke_quit.py "dist/White Cliff.exe"
