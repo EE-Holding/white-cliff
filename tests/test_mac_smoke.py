@@ -54,19 +54,8 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert "smoke-{ARCH}-7-result-420.png" in driver
     assert "smoke-{ARCH}-8-result-1100.png" in driver
     assert "smoke-{ARCH}-9-result-1280.png" in driver
-    assert "smoke-{ARCH}-10-de-result-1280.png" in driver
-    assert "smoke-{ARCH}-11-de-result-420.png" in driver
-    assert "smoke-{ARCH}-12-de-first-1280.png" in driver
-    assert "smoke-{ARCH}-13-de-first-420.png" in driver
-    assert "smoke-{ARCH}-14-de-loading-1280.png" in driver
-    assert "smoke-{ARCH}-15-de-loading-420.png" in driver
-    assert "smoke-{ARCH}-16-de-shares-1280.png" in driver
-    assert "smoke-{ARCH}-17-de-shares-420.png" in driver
-    assert "smoke-{ARCH}-18-de-balance-1280.png" in driver
-    assert "smoke-{ARCH}-19-de-checks-1280.png" in driver
-    assert "smoke-{ARCH}-20-de-explain-1280.png" in driver
     assert "smoke-{ARCH}-21-print-1280.png" in driver
-    assert "German did not survive a restart" in driver
+    assert "the build showed a language switch" in driver
     assert "is blank" in driver
     assert "is the same picture as" in driver
     assert "fromSurface" not in driver
@@ -822,7 +811,7 @@ def test_a_panel_cast_replaces_a_repeated_frame_without_a_second_cast(tmp_path, 
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-19-de-checks-1280.png",
+            "smoke-x86_64-19-checks-1280.png",
             width=1280,
             height=900,
             prepare=prepare,
@@ -931,7 +920,7 @@ def test_a_silent_nudge_restarts_the_cast_after_the_viewport(tmp_path, monkeypat
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-20-de-explain-1280.png",
+            "smoke-x86_64-20-explain-1280.png",
             width=1280,
             height=900,
             prepare=prepare,
@@ -1022,7 +1011,7 @@ def test_a_restarted_cast_skips_its_first_repeated_frame(tmp_path, monkeypatch):
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-20-de-explain-1280.png",
+            "smoke-x86_64-20-explain-1280.png",
             width=1280,
             height=900,
             prepare=lambda shot: None,
@@ -1105,7 +1094,7 @@ def test_a_stuck_panel_uses_the_live_view(tmp_path, monkeypatch):
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-19-de-checks-1280.png",
+            "smoke-x86_64-19-checks-1280.png",
             width=1280,
             height=900,
             prepare=lambda shot: None,
@@ -1186,7 +1175,7 @@ def test_a_double_scale_view_is_saved_at_the_shot_width(tmp_path, monkeypatch):
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-16-de-shares-1280.png",
+            "smoke-x86_64-16-shares-1280.png",
             width=1280,
             height=900,
             prepare=lambda shot: 280,
@@ -1272,7 +1261,7 @@ def test_a_repeated_view_is_taken_again_after_the_window_is_fitted(tmp_path, mon
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-16-de-shares-1280.png",
+            "smoke-x86_64-16-shares-1280.png",
             width=1280,
             height=900,
             prepare=lambda shot: 280,
@@ -1360,7 +1349,7 @@ def test_a_blank_view_is_replaced_by_the_clipped_view(tmp_path, monkeypatch):
         path = driver._shot(
             Source(),
             tmp_path,
-            "smoke-x86_64-19-de-checks-1280.png",
+            "smoke-x86_64-19-checks-1280.png",
             width=1280,
             height=900,
             prepare=lambda shot: None,
@@ -1480,7 +1469,7 @@ def test_the_narrow_loading_picture_comes_from_a_new_window(tmp_path, monkeypatc
     driver._SEEN = set()
     try:
         path = driver._loading_shot(
-            tmp_path, "smoke-x86_64-15-de-loading-420.png", 420, "http://127.0.0.1:9/", "NVDA"
+            tmp_path, "smoke-x86_64-15-loading-420.png", 420, "http://127.0.0.1:9/", "NVDA"
         )
         assert path.read_bytes() == fresh
         assert path.read_bytes() != old
@@ -1687,17 +1676,6 @@ def test_smoke_driver_clicks_save_and_explain(monkeypatch, tmp_path):
         f"smoke-{driver.ARCH}-7-result-420.png",
         f"smoke-{driver.ARCH}-8-result-1100.png",
         f"smoke-{driver.ARCH}-9-result-1280.png",
-        f"smoke-{driver.ARCH}-10-de-result-1280.png",
-        f"smoke-{driver.ARCH}-11-de-result-420.png",
-        f"smoke-{driver.ARCH}-12-de-first-1280.png",
-        f"smoke-{driver.ARCH}-13-de-first-420.png",
-        f"smoke-{driver.ARCH}-14-de-loading-1280.png",
-        f"smoke-{driver.ARCH}-15-de-loading-420.png",
-        f"smoke-{driver.ARCH}-16-de-shares-1280.png",
-        f"smoke-{driver.ARCH}-17-de-shares-420.png",
-        f"smoke-{driver.ARCH}-18-de-balance-1280.png",
-        f"smoke-{driver.ARCH}-19-de-checks-1280.png",
-        f"smoke-{driver.ARCH}-20-de-explain-1280.png",
         f"smoke-{driver.ARCH}-21-print-1280.png",
     ):
         assert (tmp_path / name).stat().st_size > 1000
@@ -1709,31 +1687,8 @@ def test_smoke_driver_clicks_save_and_explain(monkeypatch, tmp_path):
     assert struct.unpack(">I", narrow[16:20])[0] == 420
     assert struct.unpack(">I", desktop[16:20])[0] == 1100
     assert struct.unpack(">I", board[16:20])[0] == 1280
-    de_result = (tmp_path / f"smoke-{driver.ARCH}-10-de-result-1280.png").read_bytes()
-    de_narrow = (tmp_path / f"smoke-{driver.ARCH}-11-de-result-420.png").read_bytes()
-    de_first = (tmp_path / f"smoke-{driver.ARCH}-12-de-first-1280.png").read_bytes()
-    de_first_narrow = (tmp_path / f"smoke-{driver.ARCH}-13-de-first-420.png").read_bytes()
-    de_loading = (tmp_path / f"smoke-{driver.ARCH}-14-de-loading-1280.png").read_bytes()
-    de_loading_narrow = (tmp_path / f"smoke-{driver.ARCH}-15-de-loading-420.png").read_bytes()
-    assert struct.unpack(">I", de_result[16:20])[0] == 1280
-    assert struct.unpack(">I", de_narrow[16:20])[0] == 420
-    assert struct.unpack(">I", de_first[16:20])[0] == 1280
-    assert struct.unpack(">I", de_first_narrow[16:20])[0] == 420
-    assert struct.unpack(">I", de_loading[16:20])[0] == 1280
-    assert struct.unpack(">I", de_loading_narrow[16:20])[0] == 420
-    de_shares = (tmp_path / f"smoke-{driver.ARCH}-16-de-shares-1280.png").read_bytes()
-    de_shares_narrow = (tmp_path / f"smoke-{driver.ARCH}-17-de-shares-420.png").read_bytes()
-    assert struct.unpack(">I", de_shares[16:20])[0] == 1280
-    assert struct.unpack(">I", de_shares_narrow[16:20])[0] == 420
-    balance = (tmp_path / f"smoke-{driver.ARCH}-18-de-balance-1280.png").read_bytes()
-    checks = (tmp_path / f"smoke-{driver.ARCH}-19-de-checks-1280.png").read_bytes()
-    formula = (tmp_path / f"smoke-{driver.ARCH}-20-de-explain-1280.png").read_bytes()
     printed = (tmp_path / f"smoke-{driver.ARCH}-21-print-1280.png").read_bytes()
-    assert struct.unpack(">I", balance[16:20])[0] == 1280
-    assert struct.unpack(">I", checks[16:20])[0] == 1280
-    assert struct.unpack(">I", formula[16:20])[0] == 1280
     assert struct.unpack(">I", printed[16:20])[0] == 1280
-    assert de_loading != de_loading_narrow
     result = (tmp_path / f"smoke-{driver.ARCH}-3-nvda.png").read_bytes()
     reduced = (tmp_path / f"smoke-{driver.ARCH}-5-reduced.png").read_bytes()
     assert reduced != result

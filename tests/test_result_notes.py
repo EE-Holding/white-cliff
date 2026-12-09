@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from white_cliff.i18n import using
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import result_page
 from white_cliff.wording import how_we_got_this, margin_note_gaps, percent_note_gaps
@@ -18,22 +17,21 @@ PINNED = Path(__file__).resolve().parents[1] / "pinned" / "filings"
 HOW = "How we got this"
 
 
-def _nvidia(language: str = "en") -> str:
+def _nvidia() -> str:
     current = load_directory(PINNED / "0001045810-26-000075")
     prior = load_directory(PINNED / "0001045810-26-000052")
-    with using(language):
-        return result_page(
-            explain_filing(current),
-            form=current.form,
-            period=current.period_end or "",
-            filed="2026-08-26",
-            url=current.url,
-            company=current.filer,
-            focus=current.focus,
-            fiscal_year_end=current.fiscal_year_end,
-            prior_facts=prior.store.facts(),
-            prior_end=prior.period_end,
-        )
+    return result_page(
+        explain_filing(current),
+        form=current.form,
+        period=current.period_end or "",
+        filed="2026-08-26",
+        url=current.url,
+        company=current.filer,
+        focus=current.focus,
+        fiscal_year_end=current.fiscal_year_end,
+        prior_facts=prior.store.facts(),
+        prior_end=prior.period_end,
+    )
 
 
 def _plain(fragment: str) -> str:

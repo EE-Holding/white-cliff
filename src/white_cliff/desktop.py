@@ -50,15 +50,12 @@ from white_cliff.desktop_copy import (
 )
 from white_cliff.disclaimer import OutputRefused
 from white_cliff.fetch import strip_edgar_script
-from white_cliff.i18n import focus_language, german_enabled, reset_language, set_language
 from white_cliff.identity import (
     app_data_dir,
     cache_dir,
     erase_identity,
     load_identity,
-    load_language,
     save_identity,
-    save_language,
 )
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import (
@@ -226,24 +223,9 @@ class Desktop:
     def handle(self, method: str, path: str, form: dict[str, str]) -> Page:
         self.presence.touch()
         path = path.split("?", 1)[0] or "/"
-        language_token = set_language(load_language(self.identity_file))
-        try:
-            return self._dispatch(method, path, form)
-        finally:
-            reset_language(language_token)
+        return self._dispatch(method, path, form)
 
     def _dispatch(self, method: str, path: str, form: dict[str, str]) -> Page:
-        if method == "POST" and path == "/language":
-            choice = form.get("language", "en")
-            if choice != "de" or not german_enabled():
-                choice = "en"
-            save_language(self.identity_file, choice)
-            set_language(choice)
-            marker = focus_language.set(True)
-            try:
-                return Page(200, self._render_screen())
-            finally:
-                focus_language.reset(marker)
         if path == "/stay":
             self.presence.seen(form.get("tab", ""))
             return Page(204, "")
@@ -619,7 +601,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _respond(self, method: str) -> None:
         host = self.headers.get("Host", "")
         if not loopback_host(host):
-            self._send(403, error_page(REFUSED, token=self.desktop.token).encode("utf-8"))
+            # A request that did not come from this computer never sees the page token.
+            self._send(403, error_page(REFUSED).encode("utf-8"))
             return
         path = urllib.parse.urlsplit(self.path).path
         if method == "GET" and _host_name(host) == "localhost" and path not in {"/stay", "/progress"}:

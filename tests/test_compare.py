@@ -715,7 +715,6 @@ def test_a_percent_note_missing_a_label_or_a_date_or_the_formula_fails():
 
 
 def test_a_change_percent_states_the_formula_and_links_both_amounts():
-    from white_cliff.i18n import using
     from white_cliff.wording import label_for, long_date, show_measure, take_percent_note_counts
     from tests.test_cards import _column, _html, _quarter
 
@@ -745,13 +744,6 @@ def test_a_change_percent_states_the_formula_and_links_both_amounts():
     noted, removed = take_percent_note_counts()
     assert noted == 1
     assert removed == 0
-    with using("de"):
-        take_percent_note_counts()
-        page_de = _html(current, _column(last), None)
-        note_de = re.search(r'<p class="pct-note"[^>]*>(.*?)</p>', page_de, flags=re.S)
-        assert note_de is not None
-        assert re.sub(r"<[^>]+>", "", note_de.group(1)) == expected
-        take_percent_note_counts()
 
 
 def test_a_percent_without_two_filing_links_is_removed():

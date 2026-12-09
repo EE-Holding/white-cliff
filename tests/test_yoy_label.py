@@ -4,7 +4,6 @@ import html
 import re
 from pathlib import Path
 
-from white_cliff.i18n import using
 from white_cliff.lexicon import STRINGS
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import result_page
@@ -19,7 +18,7 @@ _FIGURE = re.compile(r'<a class="figure"[^>]*>(.*?)</a>', re.S)
 _BIG = re.compile(r'<p class="big">.*?</p>', re.S)
 _LEAF = re.compile(r"<([a-z0-9]+)\b[^>]*>([^<]*)</\1>", re.I)
 _BARE_PERCENT = re.compile(
-    r"(?:[\u2212+\-])?\d[\d, ]*(?:[.,]\d+)?\s*(?:%|percent|Prozent)\Z",
+    r"(?:[\u2212+\-])?\d[\d, ]*(?:[.,]\d+)?\s*(?:%|percent)\Z",
     re.IGNORECASE,
 )
 _SIGNED_CHANGE = re.compile(r"[\u2212+\-]\d[\d, ]*(?:[.,]\d+)?\Z")
@@ -119,14 +118,13 @@ def _print_page(page: str) -> str:
 
 def _without_labelled_yoy(shown: str) -> str:
     """A percent beside the cleared label is not a bare percent."""
-    for label in STRINGS["LBL.yoy"]:
-        shown = re.sub(
-            rf"<p\b[^>]*>\s*{re.escape(label)}\s*<a class=\"figure\"[^>]*>.*?</a>\s*</p>",
-            "",
-            shown,
-            flags=re.S,
-        )
-    return shown
+    label = STRINGS["LBL.yoy"]
+    return re.sub(
+        rf"<p\b[^>]*>\s*{re.escape(label)}\s*<a class=\"figure\"[^>]*>.*?</a>\s*</p>",
+        "",
+        shown,
+        flags=re.S,
+    )
 
 
 def _bare_outside(card: str) -> list[str]:
@@ -139,23 +137,22 @@ def _bare_outside(card: str) -> list[str]:
     return found
 
 
-def _page(accession: str, language: str, prior: str | None = None) -> str:
+def _page(accession: str, prior: str | None = None) -> str:
     filing = load_directory(PINNED / accession)
     explained = explain_filing(filing)
     earlier = load_directory(PINNED / prior) if prior else None
-    with using(language):
-        return result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-01-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-            prior_facts=earlier.store.facts() if earlier else None,
-            prior_end=earlier.period_end if earlier else None,
-        )
+    return result_page(
+        explained,
+        form=filing.form,
+        period=filing.period_end or "",
+        filed="2026-01-01",
+        url=filing.url,
+        company=filing.filer,
+        focus=filing.focus,
+        fiscal_year_end=filing.fiscal_year_end,
+        prior_facts=earlier.store.facts() if earlier else None,
+        prior_end=earlier.period_end if earlier else None,
+    )
 
 
 def _cases():
@@ -209,20 +206,19 @@ def _label_with_figure(page: str, label: str) -> str:
 
 
 def test_the_cleared_label_and_the_figure_share_one_element():
-    """EN and DE, on screen and in print, the label and the figure are one element on the card face."""
+    """On screen and in print, the label and the figure are one element on the card face."""
     for accession, prior in ((NVIDIA, NVIDIA_PRIOR), (WALMART, None), (JOHNSON, None)):
-        for language in ("en", "de"):
-            label = STRINGS["LBL.yoy"][0 if language == "en" else 1]
-            page = _page(accession, language, prior)
-            for surface, body in (("screen", page), ("print", _print_page(page))):
-                element = _label_with_figure(body, label)
-                assert element, f"{accession} {language} {surface}"
-                assert "https://www.sec.gov/" in element
-                assert 'class="big"' not in element
+        label = STRINGS["LBL.yoy"]
+        page = _page(accession, prior)
+        for surface, body in (("screen", page), ("print", _print_page(page))):
+            element = _label_with_figure(body, label)
+            assert element, f"{accession} {surface}"
+            assert "https://www.sec.gov/" in element
+            assert 'class="big"' not in element
 
 
 def test_a_figure_outside_explain_is_body_text_not_a_headline():
-    page = _page(NVIDIA, "en", NVIDIA_PRIOR)
+    page = _page(NVIDIA, NVIDIA_PRIOR)
     style = re.search(r"<style>(.*)</style>", page, re.S).group(1)
     assert ".big a, a.figure" not in style
     body = re.search(r"(?:^|\n)a\.figure \{[^}]*\}", style)
@@ -234,22 +230,18 @@ def test_a_figure_outside_explain_is_body_text_not_a_headline():
 
 
 def test_no_bare_percent_outside_explain_on_screen_or_in_print():
-    """A bare percent or a signed change outside Explain fails, in English and German."""
-    assert STRINGS["LBL.yoy"] == (
-        "The year over year change in revenue",
-        "Veränderung des Umsatzes gegenüber dem Vorjahreszeitraum",
-    )
+    """A bare percent or a signed change outside Explain fails."""
+    assert STRINGS["LBL.yoy"] == "The year over year change in revenue"
     leaks = []
     for accession, prior in _cases():
-        for language in ("en", "de"):
-            page = _page(accession, language, prior)
-            for surface, body in (("screen", page), ("print", _print_page(page))):
-                for card in _CARD.findall(body):
-                    found = _bare_outside(card)
-                    if found:
-                        label = re.search(r"<h3[^>]*>(.*?)</h3>", card, re.S)
-                        name = _plain(label.group(1)) if label else accession
-                        leaks.append(f"{accession} {language} {surface} {name}: {found}")
+        page = _page(accession, prior)
+        for surface, body in (("screen", page), ("print", _print_page(page))):
+            for card in _CARD.findall(body):
+                found = _bare_outside(card)
+                if found:
+                    label = re.search(r"<h3[^>]*>(.*?)</h3>", card, re.S)
+                    name = _plain(label.group(1)) if label else accession
+                    leaks.append(f"{accession} {surface} {name}: {found}")
     assert leaks == []
 
 
@@ -274,16 +266,15 @@ def test_a_parked_figure_without_explain_is_shown_with_its_label():
         {},
         {"calcyoy": "factrev"},
     )
-    for language, label in (("en", STRINGS["LBL.yoy"][0]), ("de", STRINGS["LBL.yoy"][1])):
-        with using(language):
-            rendered = _rows(filing, additions)
-        assert 'class="detail"' not in rendered
-        paragraph = re.search(
-            rf"<p>{re.escape(label)} <a class=\"figure\" href=\"[^\"]*calc=calcyoy[^\"]*\">([^<]*)</a></p>",
-            rendered,
-        )
-        assert paragraph is not None, rendered
-        assert _bare(paragraph.group(1))
+    label = STRINGS["LBL.yoy"]
+    rendered = _rows(filing, additions)
+    assert 'class="detail"' not in rendered
+    paragraph = re.search(
+        rf"<p>{re.escape(label)} <a class=\"figure\" href=\"[^\"]*calc=calcyoy[^\"]*\">([^<]*)</a></p>",
+        rendered,
+    )
+    assert paragraph is not None, rendered
+    assert _bare(paragraph.group(1))
 
 
 def test_a_parked_figure_with_explain_stays_on_the_card_face():
@@ -315,7 +306,7 @@ def test_a_parked_figure_with_explain_stays_on_the_card_face():
     )
     rendered = _rows(filing, additions)
     detail = _detail(f'<article class="card">{rendered}</article>')
-    label = STRINGS["LBL.yoy"][0]
+    label = STRINGS["LBL.yoy"]
     assert label not in detail
     face = rendered.split('class="detail"', 1)[0]
     assert label in face

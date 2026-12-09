@@ -690,6 +690,28 @@ def test_two_instances_on_one_cookie_jar(monkeypatch, tmp_path):
         server_b.server_close()
 
 
+def test_a_bad_host_refusal_does_not_carry_the_page_token(monkeypatch, tmp_path):
+    app = _app(monkeypatch, tmp_path)
+    app.handle("POST", "/identity", {"name": NAME, "email": EMAIL})
+    server = _serve(app)
+    try:
+        port = server.server_address[1]
+        token = _token(port)
+        assert token
+        for method, path in (("GET", "/"), ("POST", "/explain"), ("GET", "/progress")):
+            for host in ("rebind.example", f"rebind.example:{port}", "10.0.0.5"):
+                code, _fields, payload = _exchange(port, method, path, headers={"Host": host})
+                text = payload.decode("utf-8")
+                assert code == 403, (method, path, host)
+                assert REFUSED in text
+                assert DISCLAIMER in text
+                assert token not in text
+                assert '<input type="hidden" name="token"' not in text
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_localhost_host_and_origin_and_a_client_with_no_cookies(monkeypatch, tmp_path):
     app = _app(monkeypatch, tmp_path)
     app.handle("POST", "/identity", {"name": NAME, "email": EMAIL})

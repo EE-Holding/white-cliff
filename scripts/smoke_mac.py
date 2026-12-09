@@ -24,10 +24,8 @@ import zlib
 from pathlib import Path
 
 from white_cliff.disclaimer import DISCLAIMER
-from white_cliff.lexicon import STRINGS
 
 TEST_NAME = "White Cliff Test"
-GERMAN_DISCLAIMER = STRINGS["§1.DISCLAIMER"][1]
 ARCH = platform.machine()
 _SEC_HOSTS = frozenset({"www.sec.gov", "data.sec.gov", "efts.sec.gov"})
 
@@ -1441,7 +1439,7 @@ def _page_kind(text: str) -> str:
     return "unreadable"
 
 
-def _read_disclaimer_pages(texts: list[str], *, german: bool = False) -> str:
+def _read_disclaimer_pages(texts: list[str]) -> str:
     """Empty only when every page can be read and carries the full line.
 
     A PDF whose pages cannot be read at all is 'unreadable'. A mix of readable
@@ -1455,23 +1453,17 @@ def _read_disclaimer_pages(texts: list[str], *, german: bool = False) -> str:
     pages = [text for text, kind in zip(texts, kinds) if kind == "readable"]
     if len(pages) < 2:
         return "the print summary was one page"
-    lines = [DISCLAIMER]
-    if german:
-        lines.append(GERMAN_DISCLAIMER)
+    wanted = _disclaimer_text(DISCLAIMER)
     for text in pages:
-        folded = _disclaimer_text(text)
-        for line in lines:
-            if _disclaimer_text(line) not in folded:
-                sample = re.sub(r"\S+@\S+", "", _same_line(text))[:80]
-                return f"a printed page does not carry the disclaimer ({sample})"
+        if wanted not in _disclaimer_text(text):
+            sample = re.sub(r"\S+@\S+", "", _same_line(text))[:80]
+            return f"a printed page does not carry the disclaimer ({sample})"
     return ""
 
 
 def _require_disclaimer_on_every_page(tab: DevTools, pdf: bytes) -> None:
     """The full disclaimer is on each page. Some PDFs hide that writing in a font map."""
-    lang = _eval(tab, "document.documentElement.lang")
-    german = lang == "de"
-    verdict = _read_disclaimer_pages(_pdf_page_texts(pdf), german=german)
+    verdict = _read_disclaimer_pages(_pdf_page_texts(pdf))
     if verdict == "":
         return
     if verdict != "unreadable":
@@ -1483,22 +1475,17 @@ def _require_disclaimer_on_every_page(tab: DevTools, pdf: bytes) -> None:
         tab,
         """(() => {
           const head = document.querySelector("thead.print-head");
-          if (!head) return {text: "", display: "", lang: document.documentElement.lang};
+          if (!head) return {text: "", display: ""};
           return {
             text: head.innerText,
-            display: getComputedStyle(head).display,
-            lang: document.documentElement.lang
+            display: getComputedStyle(head).display
           };
         })()""",
     )
     if not isinstance(header, dict):
         raise PageError("a printed page does not carry the disclaimer")
-    german = header.get("lang") == "de" or german
     text = str(header.get("text") or "")
-    lines = [DISCLAIMER]
-    if german:
-        lines.append(GERMAN_DISCLAIMER)
-    if any(_disclaimer_text(line) not in _disclaimer_text(text) for line in lines):
+    if _disclaimer_text(DISCLAIMER) not in _disclaimer_text(text):
         raise PageError("a printed page does not carry the disclaimer")
     if header.get("display") != "table-header-group":
         raise PageError("the disclaimer does not repeat on each printed page")
@@ -1811,7 +1798,7 @@ def _pdf_page_texts(data: bytes) -> list[str]:
     for index, stream in enumerate(_pdf_page_streams(data)):
         if index < len(page_dicts) and (b" Tf" in stream or b"/ActualText" in stream):
             typed = decode_typed(stream, page_fonts(page_dicts[index]))
-            if phrase in _same_line(typed) or "Dieses Werkzeug" in typed:
+            if phrase in _same_line(typed):
                 pages.append(typed)
                 continue
         plain: list[str] = []
@@ -2259,7 +2246,7 @@ def _loading(page: DevTools) -> bool:
 
 
 def _column_shown(page: DevTools) -> bool:
-    """The second-language column fades in. A frame during that fade is the empty top of the page."""
+    """The result column fades in. A frame during that fade is the empty top of the page."""
     raw = _eval(
         page,
         """
@@ -2601,7 +2588,6 @@ def drive(
         )
         _click(page, 'form[action="/explain"] button')
         _wait_result(page, out_dir, heading, suffix, loading=False, capture=False)
-        _german_shots(page, out_dir, url, query, heading)
         if english:
             _print_preview(page, out_dir, english, shot=print_shot)
         _distinct(out_dir)
@@ -2664,73 +2650,6 @@ def _share_box(page: DevTools) -> dict:
         )
         raise PageError(f"the share card was not on the page: {labels}")
     return box
-
-
-_NET_CASH = json.dumps(STRINGS["U9.lbl.net_debt"][1])
-_PANEL_SCRIPT = {
-    "balance": f"""
-        (() => {{
-          const card = [...document.querySelectorAll("article.card")].find((item) =>
-            item.textContent.includes({_NET_CASH}));
-          if (!card) return false;
-          const heading = card.querySelector("h3") || card;
-          const top = heading.getBoundingClientRect().top + window.scrollY;
-          window.scrollTo(0, Math.max(top - 24, 0));
-          return true;
-        }})()
-    """,
-    "checks": """
-        (() => {
-          const section = document.querySelector('section.check[data-check="C8"]');
-          if (!section) return false;
-          const hits = [section, ...section.querySelectorAll("*")].filter((item) =>
-            (item.textContent || "").includes("Die Ertragsteuer lag"));
-          hits.sort((a, b) => a.textContent.length - b.textContent.length);
-          const node = hits[0] || section;
-          const top = node.getBoundingClientRect().top + window.scrollY;
-          window.scrollTo(0, Math.max(top - 24, 0));
-          window.scrollBy(0, 32);
-          return true;
-        })()
-    """,
-    "explain": """
-        (() => {
-          const hits = [...document.querySelectorAll("body *")].filter((item) =>
-            (item.textContent || "").includes("Formel:"));
-          if (!hits.length) return false;
-          hits.sort((a, b) => a.textContent.length - b.textContent.length);
-          const top = hits[0].getBoundingClientRect().top + window.scrollY;
-          window.scrollTo(0, Math.max(top - 24, 0));
-          window.scrollBy(0, 16);
-          return true;
-        })()
-    """,
-}
-
-
-def _share_card(page: DevTools, directory: Path, name: str, width: int, height: int) -> None:
-    """One named picture of the second-language share-count card at this width."""
-    if _intel():
-
-        def prepare(shot: DevTools) -> int:
-            _eval(shot, "window.scrollTo(0, 0)")
-            box = _share_box(shot)
-            _eval(shot, f"window.scrollTo(0, {max(int(box['top']) - 8, 0)})")
-            _eval(shot, "window.scrollBy(0, 16)")
-            return max(int(box["height"]) + 16, 280)
-
-        _born_shot(directory, name, width, height, _page_url(page), prepare=prepare)
-        return
-    deadline = time.time() + 8
-    while time.time() < deadline:
-        _window(page, width, max(height, 1100))
-        if _wide(page, width):
-            break
-        time.sleep(0.1)
-    _eval(page, "window.scrollTo(0, 0)")
-    box = _share_box(page)
-    _eval(page, f"window.scrollTo(0, {max(int(box['top']) - 8, 0)})")
-    _grab(page, directory, name, 0, max(int(box["height"]) + 16, 280))
 
 
 def _fresh_target(width: int, height: int) -> DevTools:
@@ -2810,7 +2729,6 @@ def _loading_shot(
     url: str,
     query: str,
     *,
-    alt_lang: bool = False,
     reduced: bool = False,
 ) -> Path:
     """One loading picture from a window born at this width.
@@ -2863,10 +2781,6 @@ def _loading_shot(
         mark("Page.navigate")
         _wait_node(page, "#query", 30)
         _wait_ready(page, 30)
-        if alt_lang and _eval(page, "document.documentElement.lang") != "de":
-            _press(page, 'button[lang="de"]')
-            _wait_node(page, "#query", 20)
-            _wait_ready(page, 20)
         _fill(page, "#query", query)
 
         def cast_frame(limit: float) -> bytes:
@@ -3025,140 +2939,6 @@ def _grab_steps(
         return _grab(page, directory, name, width, height, motion=motion)
     finally:
         _release(page)
-
-
-def _loading_at(page: DevTools, out_dir: Path, name: str, width: int, height: int) -> None:
-    """Photograph the spinning steps after the window is already this wide."""
-    try:
-        _motion(page, "no-preference")
-    except PageError:
-        pass
-    deadline = time.time() + 60
-    while time.time() < deadline:
-        try:
-            loading = _loading(page)
-        except PageError:
-            loading = False
-        if loading:
-            if not _spinning(page):
-                raise PageError("the loading picture is the reduced-motion ring")
-            _grab_steps(page, out_dir, name, width, height)
-            return
-        time.sleep(0.02)
-    raise PageError("the German loading steps were not shown")
-
-
-def _panel_shot(page: DevTools, directory: Path, name: str, width: int, kind: str) -> None:
-    """One second-language panel at this width. Scroll the named line into the viewport, then photograph it."""
-    if _intel():
-        url = _page_url(page)
-
-        def prepare(shot: DevTools) -> None:
-            if kind == "explain":
-                opened = _eval(
-                    shot,
-                    """
-                    (() => {
-                      const card = [...document.querySelectorAll("article.card")].find((item) =>
-                        item.textContent.includes("Formel:"));
-                      if (!card) return false;
-                      const button = card.querySelector("button.explain");
-                      if (button) button.click();
-                      return true;
-                    })()
-                    """,
-                )
-                if opened is not True:
-                    raise PageError("the second-language formula line was not on the page")
-                _wait_text(shot, "Formel:")
-            if _eval(shot, _PANEL_SCRIPT[kind]) is not True:
-                raise PageError(f"the second-language {kind} picture was not on the page")
-
-        _born_shot(directory, name, width, 900, url, prepare=prepare)
-        return
-    _fit(page, width, 900)
-    if kind == "explain":
-        opened = _eval(
-            page,
-            """
-            (() => {
-              const card = [...document.querySelectorAll("article.card")].find((item) =>
-                item.textContent.includes("Formel:"));
-              if (!card) return false;
-              const button = card.querySelector("button.explain");
-              if (button) button.click();
-              return true;
-            })()
-            """,
-        )
-        if opened is not True:
-            raise PageError("the second-language formula line was not on the page")
-        _wait_text(page, "Formel:")
-    if _eval(page, _PANEL_SCRIPT[kind]) is not True:
-        raise PageError(f"the second-language {kind} picture was not on the page")
-    _grab(page, directory, name, 0, 0)
-
-
-def _german_toggle(page: DevTools) -> bool:
-    return _eval(page, 'document.querySelector("button[lang=\\"de\\"]") !== null') is True
-
-
-def _german_shots(page: DevTools, out_dir: Path, url: str, query: str, heading: str) -> None:
-    """German result, first run, and loading, at 1280 and 420."""
-    if not _german_toggle(page):
-        return
-    try:
-        _motion(page, "no-preference")
-    except PageError:
-        pass
-    _press(page, 'button[lang="de"]')
-    _wait_text(page, "Umsatz")
-    if _eval(page, "document.documentElement.lang") != "de":
-        raise PageError("the first paint was not German")
-    time.sleep(1.0)
-    _shot(page, out_dir, f"smoke-{ARCH}-10-de-result-1280.png", width=1280, height=2200, full=True)
-    _print_preview(page, out_dir)
-    _panel_shot(page, out_dir, f"smoke-{ARCH}-18-de-balance-1280.png", 1280, "balance")
-    _panel_shot(page, out_dir, f"smoke-{ARCH}-19-de-checks-1280.png", 1280, "checks")
-    _panel_shot(page, out_dir, f"smoke-{ARCH}-20-de-explain-1280.png", 1280, "explain")
-    _share_card(page, out_dir, f"smoke-{ARCH}-16-de-shares-1280.png", 1280, 900)
-    _shot(page, out_dir, f"smoke-{ARCH}-11-de-result-420.png", width=420, height=1800, full=True)
-    _share_card(page, out_dir, f"smoke-{ARCH}-17-de-shares-420.png", 420, 900)
-    page.call("Page.navigate", {"url": url})
-    _wait_text(page, "Unternehmensname oder Tickersymbol")
-    if _eval(page, "document.documentElement.lang") != "de":
-        raise PageError("the German choice did not survive a new page")
-    _window(page, 1280, 1600)
-    page.call("Page.navigate", {"url": url + "identity"})
-    _wait_node(page, 'form[action="/identity/erase"] button', 20)
-    _click(page, 'form[action="/identity/erase"] button')
-    _wait_first_run(page)
-    _window(page, 1280, 1600)
-    _press(page, 'button[lang="de"]')
-    _wait_text(page, "Die SEC verlangt")
-    _wait_node(page, "#name", 20)
-    time.sleep(0.4)
-    _shot(page, out_dir, f"smoke-{ARCH}-12-de-first-1280.png", width=1280, height=1600)
-    _shot(page, out_dir, f"smoke-{ARCH}-13-de-first-420.png", width=420, height=1600)
-    _window(page, 1280, 1600)
-    _fill(page, "#name", TEST_NAME)
-    _fill(page, "#email", test_email())
-    _click(page, 'form[action="/identity"] button')
-    _wait_node(page, "#query", 20)
-    _fill(page, "#query", query)
-    _loading_shot(
-        out_dir, f"smoke-{ARCH}-14-de-loading-1280.png", 1280, url, query, alt_lang=True
-    )
-    _click(page, 'form[action="/explain"] button')
-    _wait_result(page, out_dir, heading, "USD", loading=False, capture=False)
-    page.call("Page.navigate", {"url": url})
-    _wait_text(page, "Unternehmensname oder Tickersymbol")
-    _fill(page, "#query", query)
-    _loading_shot(
-        out_dir, f"smoke-{ARCH}-15-de-loading-420.png", 420, url, query, alt_lang=True
-    )
-    _click(page, 'form[action="/explain"] button')
-    _wait_result(page, out_dir, heading, "USD", loading=False, capture=False)
 
 
 def _wait_result(
@@ -3386,28 +3166,25 @@ def stop(proc: subprocess.Popen, log) -> None:
     log.close()
 
 
-def _confirm_german(url: str) -> None:
-    """The saved German choice is still the page language after the app is started again."""
+def _confirm_english(url: str) -> None:
+    """The app is English only: the page language is English and there is no language switch."""
     chrome, page = _open_chrome(url)
     try:
         deadline = time.time() + 20
         lang = ""
-        toggle = None
         while time.time() < deadline:
             try:
                 lang = _eval(page, "document.documentElement.lang") or ""
-                toggle = _german_toggle(page)
             except PageError:
                 lang = ""
             if lang:
                 break
             time.sleep(0.1)
-        if toggle:
-            if lang != "de":
-                raise PageError("German did not survive a restart")
-            return
         if lang != "en":
-            raise PageError("the release build showed a language toggle")
+            raise PageError("the page language was not English")
+        switch = _eval(page, 'document.querySelector("button[lang], .lang") !== null')
+        if switch is True:
+            raise PageError("the build showed a language switch")
     finally:
         page.close()
         if chrome.poll() is None:
@@ -3430,7 +3207,7 @@ def main() -> int:
         drive(url, Path.cwd())
         stop(proc, log)
         proc, url, log = _start(binary, home)
-        _confirm_german(url)
+        _confirm_english(url)
     except (PageError, OSError) as exc:
         print(exc, file=sys.stderr)
         err = globals().get("_CHROME_ERR")

@@ -64,7 +64,7 @@ def test_site_needs_no_user_agent(tmp_path, monkeypatch, capsys):
     expected = sorted(
         path.relative_to(ROOT / "docs")
         for path in (ROOT / "docs").rglob("*")
-        if path.is_file() and path.name != "de-review.csv"
+        if path.is_file()
     )
     actual = sorted(path.relative_to(output) for path in output.rglob("*") if path.is_file())
     assert actual == expected

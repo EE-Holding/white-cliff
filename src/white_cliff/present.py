@@ -26,8 +26,7 @@ from white_cliff.desktop_copy import (
 )
 from white_cliff.disclaimer import ISSUE_URL, OutputRefused
 from white_cliff.explain import acceptable_name
-from white_cliff.german import format_measure, format_raw
-from white_cliff.i18n import focus_language, german, german_enabled, phrase, shown_copy, ui
+from white_cliff.i18n import phrase, ui
 from white_cliff.pipeline import Explained
 from white_cliff.strings import EN
 
@@ -66,8 +65,6 @@ def _with_sign(number: str, *, dollars: bool) -> str:
 
 def shown_amount(raw: str) -> str:
     """The filing amount, with separators and a dollar sign. No new rounding."""
-    if german():
-        return format_raw(raw)
     text = " ".join(html.unescape(raw).split())
     per_share = _PER_SHARE.fullmatch(text)
     if per_share is not None:
@@ -128,21 +125,6 @@ def _plain_date(iso: str) -> str:
 
 def plain_report(form: str, period: str) -> str:
     when = _plain_date(period)
-    if german():
-        from white_cliff.wording import long_date
-
-        dated = long_date(period) if period else ""
-        if form == "10-Q":
-            if dated:
-                return phrase("PR.report_10q").replace("{date}", dated)
-            return phrase("PR.report_10q_nodate")
-        if form == "10-K":
-            if dated:
-                return phrase("PR.report_10k").replace("{date}", dated)
-            return phrase("PR.report_10k_nodate")
-        if dated:
-            return phrase("PR.report_other").replace("{date}", dated)
-        return ""
     if form == "10-Q":
         if when:
             return f"Quarterly report for the three months ended {when}."
@@ -156,31 +138,6 @@ def plain_report(form: str, period: str) -> str:
     return ""
 
 
-def _language_control(token: str) -> str:
-    """The English/Deutsch switch. It sits after the disclaimer."""
-    if not german_enabled():
-        return ""
-
-    def segment(code: str, label: str) -> str:
-        pressed = "true" if (code == "de") == german() else "false"
-        return (
-            '<form method="post" action="/language">\n'
-            + _hidden(token)
-            + f'<input type="hidden" name="language" value="{code}">\n'
-            + f'<button type="submit" lang="{code}" aria-pressed="{pressed}">'
-            + html.escape(label)
-            + "</button>\n"
-            + "</form>\n"
-        )
-
-    return (
-        f'<div class="lang" role="group" aria-label="{html.escape("Language / Sprache", quote=True)}">\n'
-        + segment("en", "English")
-        + segment("de", "Deutsch")
-        + "</div>\n"
-    )
-
-
 def _shell(
     inner: str,
     *,
@@ -190,21 +147,17 @@ def _shell(
     names: tuple[str, ...] = (),
     live: bool = True,
 ) -> str:
-    closed = html.escape(shown_copy(CLOSED), quote=True)
-    looking = html.escape(shown_copy(LOOKING), quote=True)
-    finding = html.escape(shown_copy(FINDING), quote=True)
-    filing_list = html.escape(shown_copy(FILING_LIST), quote=True)
-    reading = html.escape(shown_copy(READING), quote=True)
-    reading_prior = html.escape(shown_copy(READING_PRIOR), quote=True)
+    closed = html.escape(CLOSED, quote=True)
+    looking = html.escape(LOOKING, quote=True)
+    finding = html.escape(FINDING, quote=True)
+    filing_list = html.escape(FILING_LIST, quote=True)
+    reading = html.escape(READING, quote=True)
+    reading_prior = html.escape(READING_PRIOR, quote=True)
     body = '<body class="result">\n' if result else "<body>\n"
-    lang = "de" if german() else "en"
-    marked = ' data-lang-set="1"' if focus_language.get() else ""
     disclaimer = f'<p class="disclaimer">{DISCLAIMER}</p>\n'
-    if german():
-        disclaimer += f'<p class="disclaimer" lang="de">{html.escape(phrase("§1.DISCLAIMER"))}</p>\n'
     page = (
         "<!DOCTYPE html>\n"
-        f'<html lang="{lang}"{marked}>\n'
+        '<html lang="en">\n'
         "<head>\n"
         f"<title>{html.escape(ui('app_name'))}</title>\n"
         "</head>\n"
@@ -212,7 +165,6 @@ def _shell(
         f"{disclaimer}"
         f'<div class="top"><p class="app">{html.escape(ui("app_name"))}</p>'
         f"{search}"
-        f"{_language_control(token)}"
         f"{_quit_control(token) if live else ''}</div>\n"
         "<style>\n"
         ":root { --bg: #ffffff; --ink: #1d1d1f; --ink-2: #3a3a3c; --ink-3: #555559; "
@@ -239,26 +191,15 @@ def _shell(
         ".top { display: flex; align-items: center; justify-content: space-between; "
         "gap: 16px; padding-top: 24px; }\n"
         ".app { margin: 0; font-size: 18px; line-height: 27px; font-weight: 600; color: var(--ink-2); }\n"
-        ".lang { display: flex; align-items: stretch; background: #e3e3e8; "
-        "border-radius: 12px; padding: 3px; }\n"
-        ".lang form { margin: 0; }\n"
         "form.quit { margin: 0 0 0 auto; }\n"
         "form.quit button { margin: 0; min-height: 44px; padding: 8px 16px; font-size: 18px; "
         "line-height: 24px; font-weight: 500; background: transparent; color: var(--ink-2); "
         "border: 1px solid var(--line); border-radius: 12px; }\n"
         "form.quit button:hover { background: #ebebef; }\n"
         "body.result form.quit { order: 1; }\n"
-        ".lang button { margin: 0; min-height: 44px; min-width: 104px; "
-        "padding: 0 12px; border: 0; border-radius: 10px; background: transparent; "
-        "color: var(--ink); font-size: 18px; line-height: 27px; font-weight: 600; "
-        "box-shadow: none; "
-        "transition: background 200ms var(--ease-standard), box-shadow 200ms var(--ease-standard); }\n"
-        '.lang button[aria-pressed="true"] { background: #ffffff; '
-        "box-shadow: 0 1px 3px rgba(0,0,0,.12); }\n"
         ".column { padding-top: 40px; padding-bottom: 80px; "
         "animation: fade 200ms var(--ease-standard) both; }\n"
         "body.result .column { animation: none; }\n"
-        "html[data-lang-set] .column { animation: fade 200ms var(--ease-standard) both; }\n"
         "h1 { font-size: 48px; line-height: 52px; font-weight: 700; letter-spacing: -0.025em; "
         "margin: 0; }\n"
         ".quiet { color: var(--ink-2); font-size: 21px; line-height: 32px; margin: 8px 0 0; }\n"
@@ -423,7 +364,6 @@ def _shell(
         "@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }\n"
         "body.result .hero { animation: rise 400ms var(--ease-decel) both; animation-delay: 60ms; }\n"
         "body.result .top { flex-wrap: wrap; align-items: center; }\n"
-        "body.result .lang { order: 1; }\n"
         "body.result form.search { order: 2; flex: 1 0 100%; width: 100%; max-width: none; "
         "margin: 12px 0 0; padding: 0; border: 0; background: transparent; border-radius: 0; }\n"
         "body.result form.search .search-row { align-items: center; }\n"
@@ -453,7 +393,6 @@ def _shell(
         "  .search-row button { width: 100%; }\n"
         "  form.search input, body.result form.search input { flex: 0 0 auto; "
         "width: 100%; min-width: 0; height: 48px; }\n"
-        "  .lang button { min-width: 92px; }\n"
         "}\n"
         "@media (max-width: 360px) {\n"
         "  .big a, .big a.figure { white-space: normal; }\n"
@@ -463,9 +402,9 @@ def _shell(
         "overflow-wrap: anywhere; }\n"
         "}\n"
         "@media (prefers-reduced-motion: reduce) {\n"
-        "  .column, html[data-lang-set] .column, .failure, .steps, .steps.open, .steps.leave, "
+        "  .column, .failure, .steps, .steps.open, .steps.leave, "
         "  body.result .hero, .card, .fill, "
-        "  .detail, button.explain svg, h2 button.tap svg, .lang button "
+        "  .detail, button.explain svg, h2 button.tap svg "
         "  { animation: none; transition: none; }\n"
         "  .card, .fill { opacity: 1; transform: none; }\n"
         "  .arc { animation: none; display: none; }\n"
@@ -507,7 +446,7 @@ def _shell(
         "  table.print-sheet > tbody > tr > td { padding-left: 48px; padding-right: 48px; }\n"
         "  table.print-sheet td { display: table-cell; }\n"
         "  body.result > .disclaimer { display: none; }\n"
-        "  .top, .next, .lang, .change, .print-row, form { display: none !important; }\n"
+        "  .top, .next, .change, .print-row, form { display: none !important; }\n"
         "  input { display: none !important; }\n"
         "  p[data-template=\"LIMIT\"] { display: none; }\n"
         "  p.limit-once { display: block; }\n"
@@ -669,12 +608,6 @@ def _shell(
         "          return;\n"
         "        }\n"
         "        return response.text().then(function (html) {\n"
-        '          if (action === "/language") {\n'
-        "            document.open();\n"
-        "            document.write(html);\n"
-        "            document.close();\n"
-        "            return;\n"
-        "          }\n"
         '          var success = html.indexOf("class=\\"figure\\"") !== -1;\n'
         "          if (success && panel) { finish(html); return; }\n"
         "          if (panel) panel.classList.add(\"leave\");\n"
@@ -696,10 +629,6 @@ def _shell(
         "      });\n"
         "    });\n"
         "  });\n"
-        '  if (document.documentElement.getAttribute("data-lang-set") === "1") {\n'
-        '    var chosen = document.querySelector(".lang button[aria-pressed=\\"true\\"]");\n'
-        "    if (chosen) chosen.focus();\n"
-        "  }\n"
         "  var printing = false;\n"
         '  window.addEventListener("beforeprint", function () { printing = true; });\n'
         '  window.addEventListener("afterprint", function () { printing = false; });\n'
@@ -784,7 +713,7 @@ def _quit_control(token: str) -> str:
     return (
         '<form class="quit" method="post" action="/quit">\n'
         + _hidden(token)
-        + f'<button type="submit">{html.escape(shown_copy(QUIT))}</button>\n'
+        + f'<button type="submit">{html.escape(QUIT)}</button>\n'
         + "</form>\n"
     )
 
@@ -792,8 +721,8 @@ def _quit_control(token: str) -> str:
 def closed_page() -> str:
     """What the tab shows after Quit. Nothing on it talks to the app again."""
     return _shell(
-        f'<p class="notice">{html.escape(shown_copy(QUIT_DONE))}</p>\n'
-        f"<p>{html.escape(shown_copy(QUIT_AGAIN))}</p>\n",
+        f'<p class="notice">{html.escape(QUIT_DONE)}</p>\n'
+        f"<p>{html.escape(QUIT_AGAIN)}</p>\n",
         live=False,
     )
 
@@ -810,12 +739,10 @@ def _hidden(token: str) -> str:
 
 
 def _notice(sentence: str) -> str:
-    from white_cliff.lexicon import STRINGS
-
     hidden = "" if sentence else " hidden"
     kind = ' class="failure"' if sentence else ""
     extra = ""
-    if sentence in {STRINGS["NO_MATCH"][0], STRINGS["NO_MATCH"][1]}:
+    if sentence == phrase("NO_MATCH"):
         extra = f'<p class="notice">{html.escape(phrase("U4.next"))}</p>\n'
     return (
         f"<div{kind} id=\"failure\" role=\"alert\"{hidden}>\n"
@@ -848,12 +775,12 @@ def _steps_panel() -> str:
         return (
             f'<li class="waiting" data-step="{number}">'
             + _indicator()
-            + f'<span class="step-label" data-template="{template}">{html.escape(shown_copy(text))}</span></li>'
+            + f'<span class="step-label" data-template="{template}">{html.escape(text)}</span></li>'
         )
 
     return (
         '<div class="steps" id="steps" hidden role="status">\n'
-        f'<p class="steps-title">{html.escape(shown_copy(LOOKING))}</p>\n'
+        f'<p class="steps-title">{html.escape(LOOKING)}</p>\n'
         "<ol>\n"
         + item(1, FINDING, "FINDING")
         + item(2, FILING_LIST, "FILING_LIST")
@@ -921,10 +848,10 @@ def first_run_page(
     email: str = "",
     notice: str = "",
 ) -> str:
-    note = shown_copy(notice or (ENTER_BOTH if rejected else ""))
+    note = notice or (ENTER_BOTH if rejected else "")
     return _shell(
         f"<p>{html.escape(phrase('U1.lead'))}</p>\n"
-        f"<p>{html.escape(shown_copy(SEC_WHY))}</p>\n"
+        f"<p>{html.escape(SEC_WHY)}</p>\n"
         + _identity_form(token, note, name=name, email=email),
         token=token,
     )
@@ -945,8 +872,8 @@ def edit_page(
     )
     return _shell(
         f"<p>{html.escape(phrase('U1.lead'))}</p>\n"
-        f"<p>{html.escape(shown_copy(SEC_WHY))}</p>\n"
-        + _identity_form(token, shown_copy(notice), name=name, email=email)
+        f"<p>{html.escape(SEC_WHY)}</p>\n"
+        + _identity_form(token, notice, name=name, email=email)
         + erase
         + _change_link(),
         token=token,
@@ -959,7 +886,7 @@ def search_page(token: str = "") -> str:
 
 def error_page(sentence: str, token: str = "", query: str = "") -> str:
     return _shell(
-        _search_form(token, notice=shown_copy(sentence), query=query) + _change_link(),
+        _search_form(token, notice=sentence, query=query) + _change_link(),
         token=token,
     )
 
@@ -1072,7 +999,7 @@ def choices_page(
         )
     body = (
         '<div class="card choices">\n'
-        f'<p class="notice">{html.escape(shown_copy(heading))}</p>\n'
+        f'<p class="notice">{html.escape(heading)}</p>\n'
         + "".join(buttons)
         + "</div>\n"
     )
@@ -1090,9 +1017,7 @@ def _plain_label(lead: str) -> str:
     named = _card_name(text)
     if named:
         return named
-    if not german():
-        return text
-    return _german_label(text)
+    return text
 
 
 def _card_name(text: str) -> str | None:
@@ -1106,47 +1031,6 @@ def _card_name(text: str) -> str | None:
     if text.endswith("minus cash and cash equivalents"):
         return phrase("U9.lbl.net_debt")
     return None
-
-
-def _german_label(text: str) -> str:
-    """A known card label from the cleared table. An unknown label stays the filing's words."""
-    from white_cliff.lexicon import STRINGS
-
-    exact = {
-        english: german_text
-        for ident, (english, german_text) in STRINGS.items()
-        if ident.startswith("LBL.") and "{" not in english
-    }
-    exact.update(
-        {
-            "Gross margin": phrase("LBL.gross_margin"),
-            "Operating margin": phrase("LBL.operating_margin"),
-            "Net margin": phrase("LBL.net_margin"),
-            "Revenue year over year": phrase("LBL.yoy"),
-        }
-    )
-    if text in exact:
-        return exact[text]
-    if text.startswith("The gross margin "):
-        return phrase("LBL.gross_margin")
-    if text.startswith("The operating margin "):
-        return phrase("LBL.operating_margin")
-    if text.startswith("The net margin "):
-        return phrase("LBL.net_margin")
-    if text.startswith("The year over year change "):
-        return phrase("LBL.yoy")
-    if text.endswith(" minus cash and cash equivalents"):
-        debt = text[: -len(" minus cash and cash equivalents")]
-        debt = exact.get(debt, debt)
-        return phrase("LBL.net_debt").replace("{debt_label}", debt)
-    shorter = re.sub(r" for the (year to date|reported period)$", "", text)
-    if text != shorter and shorter == "Operating cash flow" and "year to date" in text:
-        return phrase("LBL.ocf_ytd")
-    if shorter in exact:
-        return exact[shorter]
-    if "per share" in text.casefold():
-        return f"„{text}“"
-    return text
 
 
 def _anchor_from_href(href: str) -> str:
@@ -1196,19 +1080,7 @@ _CHEVRON = (
 )
 
 
-def _stored_amount(store, identifier: str) -> str:
-    if store is None or not identifier:
-        return ""
-    if store.has_fact(identifier):
-        fact = store.get(identifier)
-        return format_measure(fact.value, fact.unit)
-    if store.has_calc(identifier):
-        calc = store.get_calc(identifier)
-        return format_measure(calc.value, calc.unit)
-    return ""
-
-
-def _rows(explained_html: str, additions=None, store=None) -> str:
+def _rows(explained_html: str, additions=None) -> str:
     skip = additions.skip if additions is not None else frozenset()
     statement_of = additions.statement if additions is not None else {}
     headings = additions.heading if additions is not None else {}
@@ -1228,10 +1100,6 @@ def _rows(explained_html: str, additions=None, store=None) -> str:
         if not host:
             continue
         amount = shown_amount(match.group(2))
-        if german():
-            stored = _stored_amount(store, identifier)
-            if stored:
-                amount = stored
         href = html.escape(html.unescape(match.group(3)), quote=True)
         parked.setdefault(host, []).append((amount, href))
 
@@ -1244,10 +1112,6 @@ def _rows(explained_html: str, additions=None, store=None) -> str:
         label = _plain_label(match.group(1))
         identifier = _anchor_from_href(match.group(3))
         amount = shown_amount(match.group(2))
-        if german():
-            stored = _stored_amount(store, identifier)
-            if stored:
-                amount = stored
         href = html.escape(html.unescape(match.group(3)), quote=True)
         if not label:
             continue
@@ -1532,7 +1396,7 @@ def result_page(
     if url.startswith("https://www.sec.gov/") or url.startswith("https://data.sec.gov/"):
         href = html.escape(url, quote=True)
         filing = f'<p class="filing"><a href="{href}">{html.escape(ui("the_filing"))}</a></p>\n'
-    rows = _rows(explained.html, additions, explained.store)
+    rows = _rows(explained.html, additions)
     quality = _with_print_limit(additions.quality)
     inner = (
         _print_button()

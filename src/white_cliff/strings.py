@@ -1,4 +1,4 @@
-"""English strings for the page frame. German uses the cleared language table."""
+"""English strings for the page frame."""
 
 from white_cliff.disclaimer import DISCLAIMER
 

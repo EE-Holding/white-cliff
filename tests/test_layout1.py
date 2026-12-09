@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from white_cliff.i18n import using
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import result_page, search_page
 
@@ -33,49 +32,25 @@ SECTION_EN = (
     '<a href="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm" '
     'target="_blank" rel="noopener">the quarter ended July\xa026,\xa02026</a>.',
 )
-SECTION_DE = (
-    "Dieser Abschnitt zeigt Umsatz, Bruttoergebnis, Betriebsergebnis, Auf das Unternehmen entfallendes "
-    "Nettoergebnis, Bruttomarge: Bruttoergebnis in Prozent des Umsatzes, Operative Marge: Betriebsergebnis "
-    "in Prozent des Umsatzes, Nettomarge: auf das Unternehmen entfallendes Nettoergebnis in Prozent des "
-    "Umsatzes im "
-    '<a href="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm" '
-    'target="_blank" rel="noopener">Quartal zum 26.\xa0Juli\xa02026</a>, entnommen aus der Gewinn- und '
-    "Verlustrechnung im Bericht (Quartalsbericht) von NVIDIA CORP.",
-    "Dieser Abschnitt zeigt Operativer Cashflow im "
-    '<a href="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm" '
-    'target="_blank" rel="noopener">Sechsmonatszeitraum zum 26.\xa0Juli\xa02026</a>, entnommen aus der '
-    "Kapitalflussrechnung im Bericht (Quartalsbericht) von NVIDIA CORP.",
-    "Dieser Abschnitt zeigt Langfristige Finanzschulden einschließlich kurzfristig fälliger Anteile, "
-    "Zahlungsmittel und Zahlungsmitteläquivalente, Langfristige Finanzschulden einschließlich kurzfristig "
-    "fälliger Anteile abzüglich Zahlungsmittel und Zahlungsmitteläquivalente im "
-    '<a href="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm" '
-    'target="_blank" rel="noopener">Zeitraum zum 26.\xa0Juli\xa02026</a>, entnommen aus der Bilanz im '
-    "Bericht (Quartalsbericht) von NVIDIA CORP.",
-    "Dieser Abschnitt zeigt Durchschnittliche Anzahl der Aktien (unverwässert) im "
-    '<a href="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm" '
-    'target="_blank" rel="noopener">Quartal zum 26.\xa0Juli\xa02026</a>, entnommen aus der '
-    "Eigenkapitalveränderungsrechnung im Bericht (Quartalsbericht) von NVIDIA CORP.",
-)
 
 
 def _style() -> str:
     return search_page("t").split("</style>", 1)[0]
 
 
-def _page(language: str) -> str:
+def _page() -> str:
     filing = load_directory(PINNED / NVIDIA)
     explained = explain_filing(filing)
-    with using(language):
-        return result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-01-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-        )
+    return result_page(
+        explained,
+        form=filing.form,
+        period=filing.period_end or "",
+        filed="2026-01-01",
+        url=filing.url,
+        company=filing.filer,
+        focus=filing.focus,
+        fiscal_year_end=filing.fiscal_year_end,
+    )
 
 
 def test_the_result_sheet_stays_in_the_centred_column():
@@ -90,8 +65,8 @@ def test_the_result_sheet_stays_in_the_centred_column():
 
 
 def test_section_notes_are_collapsed_and_the_words_stay():
-    for language, expected in (("en", SECTION_EN), ("de", SECTION_DE)):
-        page = _page(language)
+    for expected in (SECTION_EN,):
+        page = _page()
         notes = re.findall(
             r'<p\b(?P<tag>[^>]*\bdata-template="SECTION"[^>]*)>(?P<body>.*?)</p>',
             page,
@@ -111,8 +86,7 @@ def test_section_notes_are_collapsed_and_the_words_stay():
             assert button is not None
             assert 'path d="M5 8l5 5 5-5"' in button.group(1)
             assert re.sub(r"<[^>]+>", "", button.group(1)).strip()
-        if language == "en":
-            assert ">Income statement" in page
+        assert ">Income statement" in page
     printed = _style()
     assert "h2 button.tap svg" in printed
     assert "h2 button.tap[aria-expanded='true'] svg" in printed
@@ -165,7 +139,7 @@ def test_left_edges_match_and_the_search_is_wide(tmp_path):
     if binary is None:
         pytest.skip("chrome is not installed")
     html_path = tmp_path / "result.html"
-    html_path.write_text(_page("en"), encoding="utf-8")
+    html_path.write_text(_page(), encoding="utf-8")
     chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
     try:
         page.call("Page.enable")
@@ -251,7 +225,7 @@ def test_the_420px_search_input_is_48px_and_full_width(tmp_path):
     if binary is None:
         pytest.skip("chrome is not installed")
     html_path = tmp_path / "result.html"
-    html_path.write_text(_page("en"), encoding="utf-8")
+    html_path.write_text(_page(), encoding="utf-8")
     chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
     try:
         page.call("Page.enable")
@@ -300,7 +274,7 @@ def test_printed_content_starts_48px_in(tmp_path):
 
     from tests.test_print_summary import _driver, _print_chrome
 
-    page = _page("en")
+    page = _page()
     html_path = tmp_path / "result.html"
     pdf_path = tmp_path / "result.pdf"
     html_path.write_text(page, encoding="utf-8")
@@ -350,7 +324,7 @@ def test_the_english_summary_prints_on_at_most_12_a4_pages(tmp_path):
     binary = _chrome_binary()
     if binary is None:
         pytest.skip("chrome is not installed")
-    page_html = _page("en")
+    page_html = _page()
     figures = [
         html.unescape(item)
         for item in re.findall(r'<a class="figure"[^>]*>([^<]*)</a>', page_html)
@@ -410,7 +384,7 @@ def test_print_shows_every_section_note(tmp_path):
 
     from tests.test_print_summary import _pdf_lines, _print_chrome
 
-    page = _page("en")
+    page = _page()
     tag = re.search(r'<p\b[^>]*data-template="SECTION"[^>]*>', page)
     assert tag is not None and " hidden" in f" {tag.group(0)} "
     printed = _style().split("@media print", 1)[1]
@@ -447,7 +421,7 @@ def test_a_collapsed_section_note_does_not_hold_a_row(tmp_path):
     if binary is None:
         pytest.skip("chrome is not installed")
     html_path = tmp_path / "result.html"
-    html_path.write_text(_page("en"), encoding="utf-8")
+    html_path.write_text(_page(), encoding="utf-8")
     chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
     try:
         page.call("Page.enable")
@@ -503,7 +477,7 @@ def test_the_printed_disclaimer_is_body_size_with_a_top_margin(tmp_path):
     if binary is None:
         pytest.skip("chrome is not installed")
     html_path = tmp_path / "result.html"
-    html_path.write_text(_page("en"), encoding="utf-8")
+    html_path.write_text(_page(), encoding="utf-8")
     chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
     try:
         page.call("Page.enable")
@@ -559,7 +533,7 @@ def test_print_starts_12mm_below_the_page_top(tmp_path):
 
     from tests.test_print_summary import _print_chrome
 
-    page = _page("en")
+    page = _page()
     html_path = tmp_path / "result.html"
     pdf_path = tmp_path / "result.pdf"
     html_path.write_text(page, encoding="utf-8")
@@ -636,7 +610,7 @@ def test_the_share_count_fits_at_360px(tmp_path):
     if binary is None:
         pytest.skip("chrome is not installed")
     html_path = tmp_path / "result.html"
-    html_path.write_text(_page("en"), encoding="utf-8")
+    html_path.write_text(_page(), encoding="utf-8")
     chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
     narrow = {"width": 360, "height": 900, "deviceScaleFactor": 1, "mobile": False}
     try:
@@ -684,7 +658,7 @@ def test_printed_source_urls_break_only_at_delimiters(tmp_path):
 
     from tests.test_print_summary import _pdf_lines, _print_chrome
 
-    page = _page("en")
+    page = _page()
     html_path = tmp_path / "result.html"
     pdf_path = tmp_path / "result.pdf"
     html_path.write_text(page, encoding="utf-8")

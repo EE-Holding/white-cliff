@@ -1,4 +1,4 @@
-"""Signed explain figures, the tax rate, and the German lines from the cleared table."""
+"""Signed explain figures and the tax rate."""
 
 import re
 from dataclasses import replace
@@ -7,10 +7,9 @@ from pathlib import Path
 
 from tests.support import make_fact
 from white_cliff.checks import check_tax
-from white_cliff.i18n import using
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import result_page
-from white_cliff.wording import _explain_amount, _german_gap, _german_reason, label_for, quality_html, show_measure
+from white_cliff.wording import _explain_amount, quality_html, show_measure
 
 PINNED = Path(__file__).resolve().parents[1] / "pinned" / "filings"
 _FIGURE = re.compile(r'<a class="figure"[^>]*>(.*?)</a>', re.S)
@@ -23,20 +22,19 @@ def _plain(text: str) -> str:
     return re.sub(r"<[^>]+>", "", text).replace("\u00a0", " ").replace("\u2212", "-").strip()
 
 
-def _page(directory: Path, language: str) -> str:
+def _page(directory: Path) -> str:
     filing = load_directory(directory)
     explained = explain_filing(filing)
-    with using(language):
-        return result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-01-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-        )
+    return result_page(
+        explained,
+        form=filing.form,
+        period=filing.period_end or "",
+        filed="2026-01-01",
+        url=filing.url,
+        company=filing.filer,
+        focus=filing.focus,
+        fiscal_year_end=filing.fiscal_year_end,
+    )
 
 
 def test_nvidia_income_tax_uses_the_millions_not_zero():
@@ -112,9 +110,6 @@ def test_a_falling_explain_figure_keeps_its_sign():
     assert part[2].startswith("https://www.sec.gov/")
     assert part[3].startswith("https://www.sec.gov/")
     assert part[2] != part[3]
-    with using("de"):
-        shown = _explain_amount("yoy_change", current, inputs)
-    assert shown[1].replace("\u00a0", " ").startswith("\u22125,0")
     assert show_measure(Decimal("-5.0"), "percent") == "\u22125.0 percent"
 
 
@@ -127,73 +122,15 @@ def test_every_card_figure_matches_its_explain_line():
     )
     saw_fall = False
     for directory in companies:
-        for language in ("en", "de"):
-            page = _page(directory, language)
-            for card in _CARD.findall(page):
-                figures = list(_FIGURE.finditer(card))
-                explain = _E2.search(card)
-                assert figures and explain is not None
-                shown = _plain(figures[0].group(1))
-                links = [_plain(item) for item in _LINK.findall(explain.group(1))]
-                assert shown in links, shown
-                if any(_plain(item.group(1)).startswith("-") for item in figures):
-                    saw_fall = True
+        page = _page(directory)
+        for card in _CARD.findall(page):
+            figures = list(_FIGURE.finditer(card))
+            explain = _E2.search(card)
+            assert figures and explain is not None
+            shown = _plain(figures[0].group(1))
+            links = [_plain(item) for item in _LINK.findall(explain.group(1))]
+            assert shown in links, shown
+            if any(_plain(item.group(1)).startswith("-") for item in figures):
+                saw_fall = True
     assert saw_fall
 
-
-def test_german_uses_m2_when_english_uses_m2():
-    period = "the same period a year earlier"
-    with using("en"):
-        assert "M6" not in period
-    with using("de"):
-        ident, text = _german_gap("Langfristige Finanzschulden", period)
-    assert ident != "M6"
-    assert "für das Vorquartal ist für diesen Bericht nicht verfügbar" not in text
-    assert "für den gleichen Zeitraum ein Jahr zuvor" in text
-    with using("de"):
-        structural, structural_text = _german_gap("Umsatz", "the prior quarter", structural=True)
-    assert structural == "M6"
-    assert "für das Vorquartal ist für diesen Bericht nicht verfügbar" in structural_text
-
-
-def test_german_net_debt_formula_names_the_debt_that_was_used():
-    page = _page(PINNED / "0001652044-26-000084", "de")
-    assert "Langfristige Finanzschulden ohne kurzfristig fälligen Anteil minus Zahlungsmittel" in page
-    assert "einschließlich kurzfristig fälliger Anteile minus" not in page
-    assert "Formel:" in page
-    assert "(Umsatz minus Umsatz)" not in page
-    assert "im Quartal zum" in page or "im Geschäftsjahr zum" in page
-
-
-def test_german_yoy_formula_names_the_period():
-    page = _page(PINNED / "0001045810-26-000075", "de")
-    assert "Formel:" in page
-    assert "geteilt durch Umsatz im" in page
-    assert "(Umsatz minus Umsatz)" not in page
-    assert "Er stammt aus der Gewinn- und Verlustrechnung, Position „Umsatz“." in page
-    assert "aus Bilanz" not in re.sub(r"<[^>]+>", " ", page)
-    assert "aus der Eigenkapitalveränderungsrechnung" in page or "Eigenkapital" in page
-
-
-def test_german_check_reasons_use_the_cleared_labels():
-    with using("de"):
-        operating = _german_reason("Operating income is not in the filing.")
-        net = _german_reason("Net income is not in the filing.")
-        diluted = _german_reason("Diluted shares is not in the filing.")
-    assert operating == "„Betriebsergebnis“ ist im Bericht nicht enthalten."
-    assert "Auf das Unternehmen entfallendes Nettoergebnis" in net
-    assert "Operating income" not in operating
-    assert "Net income" not in net
-    assert diluted == "„Verwässerte Aktienzahl“ ist im Bericht nicht enthalten."
-    assert "Diluted shares" not in diluted
-
-
-def test_a_german_per_share_figure_keeps_the_english_label():
-    fact = replace(
-        make_fact("1.64", unit="USD/shares", concept="EarningsPerShareDiluted", role="per_share", fact_id="factepsdiluted"),
-        label="Diluted earnings per share",
-    )
-    with using("de"):
-        assert label_for("per_share", fact) == "„Diluted earnings per share“"
-        amount = show_measure(fact.value, fact.unit)
-    assert "USD" in amount and "je Aktie" in amount

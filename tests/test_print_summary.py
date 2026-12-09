@@ -12,23 +12,18 @@ from pathlib import Path
 import pytest
 
 from white_cliff.disclaimer import DISCLAIMER
-from white_cliff.i18n import using
 from white_cliff.lexicon import STRINGS
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import first_run_page, result_page
 from white_cliff.wording import FRAME
 
 PINNED = Path(__file__).resolve().parents[1] / "pinned" / "filings"
-GERMAN = STRINGS["§1.DISCLAIMER"][1]
 # Headless print-to-PDF text was checked with Google Chrome 157.0.8103.50.
 # A different major version can change the font maps these tests decode.
 PRINT_CHROME_MAJOR = "157"
 PRINT_LABEL = "Print summary"
-PRINT_LABEL_DE = "Zusammenfassung drucken"
 SOURCES = "Sources on sec.gov"
-SOURCES_DE = "Quellen auf sec.gov"
-LIMIT = STRINGS["Q.limit"][0]
-LIMIT_DE = STRINGS["Q.limit"][1]
+LIMIT = STRINGS["Q.limit"]
 _SEC = re.compile(r"https://www\.sec\.gov/\S+")
 
 
@@ -147,32 +142,6 @@ def test_the_percent_note_is_folded_on_the_screen_and_printed_once():
 
     harness = _harness()
     assert harness.percent_mismatches(page) == []
-    from white_cliff.i18n import using
-
-    with using("de"):
-        page_de = result_page(
-            explain_filing(filing),
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-11-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-        )
-    face_de = re.search(r'<div class="cmp-slot">(.*?)</div>', page_de, flags=re.S)
-    assert face_de is not None
-    note_de = re.search(r'<p class="pct-note"[^>]*>(.*?)</p>', face_de.group(1), flags=re.S)
-    assert note_de is not None
-    plain_de = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", html.unescape(note_de.group(1)))).strip()
-    assert plain_de.startswith("It is calculated as the change from ")
-    assert ", divided by the " in plain_de
-    assert " figure, using " in plain_de
-    links_de = re.findall(r'href="(https://www\.sec\.gov/[^"]+)"', note_de.group(1))
-    assert len(links_de) == 2
-    assert len(set(html.unescape(item) for item in links_de)) == 2
-    assert "It is calculated as the change from " in _printed(page_de).text()
-    assert harness.percent_mismatches(page_de) == []
 
 
 def test_the_disclaimer_is_the_first_printed_text_above_any_number():
@@ -184,42 +153,6 @@ def test_the_disclaimer_is_the_first_printed_text_above_any_number():
     assert header is not None
     assert header.group(1).index(DISCLAIMER) < re.search(r"\d", header.group(1)).start() if re.search(r"\d", header.group(1)) else True
     assert header.group(1).strip().startswith("<tr><td>") or "<p class=\"disclaimer\">" in header.group(1)
-
-
-def test_german_disclaimer_is_the_next_printed_line():
-    filing = load_directory(PINNED / "0000320193-26-000026")
-    explained = explain_filing(filing)
-    with using("de"):
-        page = result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-11-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-        )
-    assert f">{PRINT_LABEL_DE}</button>" in page
-    assert PRINT_LABEL not in page
-    printed = _printed(page).text()
-    assert printed.startswith(DISCLAIMER)
-    rest = printed[len(DISCLAIMER) :].strip()
-    assert rest.startswith(GERMAN)
-    header = re.search(r'<thead class="print-head">(.*?)</thead>', page, re.S).group(1)
-    between = header[header.index(DISCLAIMER) + len(DISCLAIMER) : header.index(GERMAN)]
-    assert re.sub(r"<[^>]+>", "", between).strip() == ""
-    assert "<hr" not in between.lower()
-    screen = page.split("@media print", 1)[0]
-    gap = screen.split(".disclaimer + .disclaimer {", 1)[1].split("}", 1)[0]
-    assert "padding-top: 0" in gap
-    assert "margin-top: 0" in gap
-    assert "border" not in gap
-    printed = page.split("@media print", 1)[1]
-    follow = printed.split(".disclaimer + .disclaimer {", 1)[1].split("}", 1)[0]
-    assert "margin-top: 0" in follow
-    assert "padding-top: 0" in follow
-    assert "border" not in follow
 
 
 def test_sec_urls_are_visible_text_for_the_filing_and_each_fact():
@@ -239,11 +172,6 @@ def test_sec_urls_are_visible_text_for_the_filing_and_each_fact():
         assert url in visible
     words = _SEC.sub(" ", visible)
     assert re.sub(r"\s+", " ", words).strip() == SOURCES
-    with using("de"):
-        _filing, german_page = _page()
-    german_sources = re.search(r'<section class="sources">(.*?)</section>', german_page, re.S).group(1)
-    assert f"<h2>{SOURCES_DE}</h2>" in german_sources
-    assert SOURCES not in german_sources
 
 
 def test_checks_print_the_framing_line_and_the_limit_once():
@@ -263,18 +191,6 @@ def test_checks_print_the_framing_line_and_the_limit_once():
     assert printed.count(FRAME) == 1
     assert printed.count(LIMIT) == 1
     assert html.unescape(page).count(LIMIT) > 1
-    with using("de"):
-        german = result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-11-01",
-            url=filing.url,
-            company=filing.filer,
-        )
-    german_printed = _printed(german).text()
-    assert german_printed.count(STRINGS["F.checks"][1]) == 1
-    assert german_printed.count(LIMIT_DE) == 1
 
 
 def test_the_printed_summary_has_no_personal_data_and_no_new_words():
@@ -307,21 +223,20 @@ def test_the_printed_summary_has_no_personal_data_and_no_new_words():
         assert html.unescape(figure) in text
 
 
-def test_multi_page_print_repeats_both_disclaimers_before_the_numbers(tmp_path):
+def test_multi_page_print_repeats_the_disclaimer_before_the_numbers(tmp_path):
     chrome = _print_chrome()
     filing = load_directory(PINNED / "0000320193-26-000026")
     explained = explain_filing(filing)
-    with using("de"):
-        page = result_page(
-            explained,
-            form=filing.form,
-            period=filing.period_end or "",
-            filed="2026-11-01",
-            url=filing.url,
-            company=filing.filer,
-            focus=filing.focus,
-            fiscal_year_end=filing.fiscal_year_end,
-        )
+    page = result_page(
+        explained,
+        form=filing.form,
+        period=filing.period_end or "",
+        filed="2026-11-01",
+        url=filing.url,
+        company=filing.filer,
+        focus=filing.focus,
+        fiscal_year_end=filing.fiscal_year_end,
+    )
     html_path = tmp_path / "summary.html"
     pdf_path = tmp_path / "summary.pdf"
     html_path.write_text(page, encoding="utf-8")
@@ -348,11 +263,9 @@ def test_multi_page_print_repeats_both_disclaimers_before_the_numbers(tmp_path):
     for lines in pages:
         flat = " ".join(" ".join(lines).split())
         assert flat.startswith(DISCLAIMER), flat[:300]
-        rest = flat[len(DISCLAIMER) :].lstrip()
-        assert rest.startswith(GERMAN), rest[:300]
         digit = re.search(r"\d", flat)
         if digit is not None:
-            assert flat.index(GERMAN) < digit.start()
+            assert flat.index(DISCLAIMER) < digit.start()
             saw_number = True
     assert saw_number
 
@@ -410,17 +323,11 @@ def _driver():
 
 
 def test_print_strings_use_print_ids():
-    assert STRINGS["PRINT.button"] == (PRINT_LABEL, PRINT_LABEL_DE)
-    assert STRINGS["PRINT.sources"] == (SOURCES, SOURCES_DE)
+    assert STRINGS["PRINT.button"] == PRINT_LABEL
+    assert STRINGS["PRINT.sources"] == SOURCES
     _filing, page = _page()
     assert f">{PRINT_LABEL}</button>" in page
     assert f"<h2>{SOURCES}</h2>" in page
-    with using("de"):
-        _filing, german = _page()
-    assert f">{PRINT_LABEL_DE}</button>" in german
-    assert f"<h2>{SOURCES_DE}</h2>" in german
-    assert PRINT_LABEL not in german
-    assert SOURCES not in german
 
 
 def test_readable_pdf_text_fails_when_a_page_lacks_the_disclaimer(monkeypatch):
@@ -588,12 +495,6 @@ def test_the_smoke_requires_the_full_disclaimer_lines():
     )
     carried = DISCLAIMER + " Revenue was one hundred million dollars in the quarter ended July."
     assert driver._read_disclaimer_pages([carried, carried]) == ""
-    english_only = carried
-    assert driver._read_disclaimer_pages([english_only, english_only], german=True).startswith(
-        "a printed page does not carry the disclaimer"
-    )
-    both = DISCLAIMER + " " + GERMAN + " Revenue was one hundred million dollars in the quarter ended July."
-    assert driver._read_disclaimer_pages([both, both], german=True) == ""
 
 
 def test_a_blank_glyph_before_a_line_break_does_not_hide_the_disclaimer():
@@ -631,12 +532,8 @@ def test_the_smoke_compares_the_disclaimer_byte_for_byte():
     assert driver._read_disclaimer_pages([bare, bare]).startswith(
         "a printed page does not carry the disclaimer"
     )
-    german = DISCLAIMER + " " + GERMAN.replace("Dieses", "dieses") + tail
-    assert driver._read_disclaimer_pages([german, german], german=True).startswith(
-        "a printed page does not carry the disclaimer"
-    )
-    both = DISCLAIMER.replace(" ", "  ") + "\n" + GERMAN + tail
-    assert driver._read_disclaimer_pages([both, both], german=True) == ""
+    doubled = DISCLAIMER.replace(" ", "  ") + "\n" + tail
+    assert driver._read_disclaimer_pages([doubled, doubled]) == ""
 
 
 def test_print_tests_name_the_chrome_they_need():
@@ -855,7 +752,7 @@ def test_a_collapsed_explain_adds_no_print_box(tmp_path):
     assert not any(height > 800 for height in full - empty)
 
 
-_CHECK_HEADINGS = [STRINGS[key][0] for key in STRINGS if key.startswith("U10.h.")]
+_CHECK_HEADINGS = [STRINGS[key] for key in STRINGS if key.startswith("U10.h.")]
 
 
 def _cmap(blob: bytes | None) -> dict[int, str]:

@@ -15,8 +15,8 @@ from white_cliff.checks import ONE_OFF, CheckResult, run_checks
 from white_cliff.compare import Cell, columns_for, percent_change
 from white_cliff.explain import _lead, _span, statement_name
 from white_cliff.facts import Fact, format_decimal
-from white_cliff.german import format_measure, german_hit
-from white_cliff.i18n import choose, fill, german, phrase, shown_copy, ui
+from white_cliff.i18n import phrase, ui
+from white_cliff.lexicon import STRINGS
 from white_cliff.present import shown_amount
 from white_cliff.strings import EN
 from white_cliff.thresholds import CASH_CONVERSION
@@ -253,69 +253,8 @@ class Additions:
 
 
 def long_date(iso: str) -> str:
-    if german():
-        from white_cliff.german import german_date
-
-        return german_date(iso)
     year, month, day = (int(part) for part in iso.split("-"))
     return f"{_MONTHS[month - 1]}\u00a0{day},\u00a0{year}"
-
-
-_PERIOD_NOUN = (
-    ("six months", "Sechsmonatszeitraum"),
-    ("nine months", "Neunmonatszeitraum"),
-    ("quarter", "Quartal"),
-    ("year", "Geschäftsjahr"),
-    ("period", "Zeitraum"),
-)
-
-
-def _dated_german_period(period: str) -> str:
-    """Section 2 period form, without an article. Empty when the phrase has no date."""
-    found = re.search(r"([A-Z][a-z]+) (\d{1,2}), (\d{4})", period)
-    if found is None or found.group(1) not in _MONTHS:
-        return ""
-    month = _MONTHS.index(found.group(1)) + 1
-    when = long_date(f"{int(found.group(3)):04d}-{month:02d}-{int(found.group(2)):02d}")
-    noun = "Zeitraum"
-    lowered = period.lower()
-    for needle, name in _PERIOD_NOUN:
-        if needle in lowered:
-            noun = name
-            break
-    return f"{noun} zum {when}"
-
-
-def _german_gap(figure: str, period: str, *, structural: bool = False, head: str = "") -> tuple[str, str]:
-    """M6 only for a prior quarter this filing does not carry. Every other gap uses its M2.de line."""
-    if structural:
-        return "M6", phrase("M6").replace("{figure}", figure)
-    dated = _dated_german_period(period)
-    if dated:
-        return "M2", phrase("M2").replace("{figure}", figure).replace("{period_prev}", dated)
-    ident = {
-        "the prior quarter": "M2.de.prior_quarter",
-        "the same quarter a year earlier": "M2.de.same_quarter",
-        "the same six months a year earlier": "M2.de.same_ytd",
-        "the same nine months a year earlier": "M2.de.same_ytd",
-        "the prior year": "M2.de.prior_year",
-        "the prior fiscal year end": "M2.de.prior_fy_end",
-        "the same period a year earlier": "M2.de.same_period",
-        "the prior period": "M2.de.same_period",
-    }.get(period)
-    if ident is None:
-        ident = {
-            EN["prior_quarter"]: "M2.de.prior_quarter",
-            EN["same_quarter"]: "M2.de.same_quarter",
-            EN["same_six"]: "M2.de.same_ytd",
-            EN["same_nine"]: "M2.de.same_ytd",
-            EN["prior_year"]: "M2.de.prior_year",
-        }.get(head, "M2.de.same_period")
-    template = phrase(ident)
-    if ident == "M2.de.same_ytd":
-        months = "neun" if "nine" in period or head == EN["same_nine"] else "sechs"
-        template = choose(template, {"sechs|neun": months})
-    return ident, template.replace("{figure}", figure)
 
 
 def _span_key(kind: str, start: str | None, end: str) -> str:
@@ -344,15 +283,6 @@ def _period_days(start: str | None, end: str) -> int:
 
 def period_phrase(kind: str, start: str | None, end: str) -> str:
     when = long_date(end) if end else ""
-    if german():
-        key = _span_key(kind, start, end)
-        noun = {
-            "3": "Quartal",
-            "6": "Sechsmonatszeitraum",
-            "9": "Neunmonatszeitraum",
-            "12": "Geschäftsjahr",
-        }.get(key, "Zeitraum")
-        return f"{noun} zum {when}" if when else ""
     if kind == "instant":
         return f"the period ended {when}"
     days = _period_days(start, end)
@@ -372,12 +302,6 @@ def column_header(kind: str, start: str | None, end: str) -> str:
     when = long_date(end) if end else ""
     if not when:
         return ""
-    if german():
-        key = _span_key(kind, start, end)
-        names = {"3": "COL.3m", "6": "COL.6m", "9": "COL.9m", "12": "COL.12m"}
-        if key in names:
-            return phrase(names[key]).replace("{date}", when)
-        return when
     if kind == "instant":
         return when
     days = _period_days(start, end)
@@ -396,8 +320,6 @@ def show_measure(value: Decimal, unit: str) -> str:
     """Every displayed measure, including a per-share amount, goes through one formatter."""
     if unit in {"percent", "percentage points"}:
         value = value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    if german():
-        return format_measure(value, unit)
     if unit == "percent":
         return shown_amount(f"{value:.1f} percent")
     if unit == "percentage points":
@@ -447,7 +369,7 @@ def _parts_html(template_id: str, parts: list[tuple], class_name: str = "") -> s
         if not href.startswith("https://www.sec.gov/"):
             raise ValueError("number without a filing link")
         folded = display.casefold()
-        link_class = ' class="pct"' if "percent" in folded or "prozent" in folded else ""
+        link_class = ' class="pct"' if "percent" in folded else ""
         body.append(
             f'<a{link_class} href="{html.escape(href, quote=True)}">{html.escape(display)}</a>'
         )
@@ -513,28 +435,15 @@ def percent_note_gaps(note: str) -> set[str]:
     return missing
 
 
-def _note_name(label: str) -> str:
-    """The English line name. A translated card name falls back to that English line."""
-    from white_cliff.lexicon import STRINGS
-
-    for ident, (english, other) in STRINGS.items():
-        if ident.startswith("LBL.") and "{" not in english and other == label:
-            return english
-    return label
-
-
 def _note_amount(value: Decimal, unit: str) -> str:
     """An amount inside a percent note, written the same way on every page."""
-    from white_cliff.i18n import using
-
     if unit in {"percent", "percentage points"}:
         value = value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    with using("en"):
-        if unit == "percent":
-            return shown_amount(f"{value:.1f} percent")
-        if unit == "percentage points":
-            return f"{value:.1f} percentage points"
-        return shown_amount(f"{format_decimal(value)} {unit}")
+    if unit == "percent":
+        return shown_amount(f"{value:.1f} percent")
+    if unit == "percentage points":
+        return f"{value:.1f} percentage points"
+    return shown_amount(f"{format_decimal(value)} {unit}")
 
 
 def _note_date(iso: str) -> str:
@@ -552,7 +461,6 @@ def _attach_note(note: str) -> None:
 
 def _percent_fields(label: str, current: Cell, prior: Cell, display: str) -> dict[str, str] | None:
     """Both filing inputs, or nothing. A partial note is not returned."""
-    label = _note_name(label)
     if (
         not label
         or re.search(r"[A-Za-z]", label) is None
@@ -617,11 +525,9 @@ def how_we_got_this(notes: str) -> str:
 
 def _margin_note_name(label: str) -> str:
     """The short English margin name, such as Gross margin, for the card label."""
-    from white_cliff.lexicon import STRINGS
-
     for ident in ("U8.lbl.gross_margin", "U8.lbl.operating_margin", "U8.lbl.net_margin"):
-        english, other = STRINGS[ident]
-        if label in (english, other):
+        english = phrase(ident)
+        if label == english:
             return english.split(":", 1)[0].strip()
     return ""
 
@@ -790,30 +696,6 @@ def _plain(parts: list[tuple]) -> str:
     return "".join(words)
 
 
-_DEBT_LBL = {
-    "LongTermDebt": "LBL.debt",
-    "LongTermDebtNoncurrent": "LBL.debt_noncurrent",
-    "LongTermDebtAndCapitalLeaseObligations": "LBL.debt_lease",
-    "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": "LBL.debt_lease_incl",
-}
-
-
-def _debt_noun(fact: Fact | None) -> str:
-    """The cleared German name of the debt concept actually used."""
-    ident = _DEBT_LBL.get(fact.concept) if fact is not None else None
-    if ident:
-        return phrase(ident)
-    return phrase("LBL.debt")
-
-
-def _eps_label(fact: Fact) -> str:
-    """The filing's English label, in quotes. A per-share figure is never left unnamed."""
-    raw = (fact.label or "").strip()
-    if not raw or raw == fact.concept:
-        raw = "Earnings per share"
-    return f"„{raw}“"
-
-
 def label_for(role: str, fact: Fact) -> str:
     margin_name = {
         "gross_margin": "U8.lbl.gross_margin",
@@ -822,10 +704,6 @@ def label_for(role: str, fact: Fact) -> str:
     }.get(role)
     if margin_name:
         return phrase(margin_name)
-    if role == "net_debt" and german():
-        return phrase("LBL.net_debt").replace("{debt_label}", _debt_noun(fact))
-    if german() and (role == "per_share" or fact.unit.split()[0] == "USD/shares"):
-        return _eps_label(fact)
     lead = _lead(role if role in {"revenue", "gross_profit", "operating_income", "net_income", "operating_cash_flow", "debt", "cash", "shares"} else "revenue", fact, _span(fact))
     if role not in {"revenue", "gross_profit", "operating_income", "net_income", "operating_cash_flow", "debt", "cash", "shares"}:
         names = {
@@ -836,18 +714,9 @@ def label_for(role: str, fact: Fact) -> str:
             "net_debt": "Net debt",
             "per_share": "Earnings per share",
         }
-        text = names.get(role, role)
-        if german():
-            from white_cliff.present import _german_label
-
-            return _german_label(text)
-        return text
+        return names.get(role, role)
     text = re.sub(r"\s+was$", "", lead)
     text = re.sub(r"\s+for the .+$", "", text)
-    if german():
-        from white_cliff.present import _german_label
-
-        return _german_label(text)
     return text
 
 
@@ -888,197 +757,13 @@ def _period_link(phrase: str, fact: Fact) -> tuple:
 
 
 def _m2(figure: str, period: str) -> list[tuple]:
-    if german():
-        _template, text = _german_gap(figure, period, structural=False)
-        return [("text", text)]
     return [("text", f"{figure} for {period} is not in the filings White Cliff read, so no change is shown.")]
 
 
 def _change_parts(figure: str, current: Cell, prior: Cell, measure: str) -> list[list[tuple]]:
     """Change sentences for one column. Percent only when the CTO rule allows it."""
-    if german():
-        return _change_parts_de(figure, current, prior, measure)
     if not prior.available or prior.fact is None or current.fact is None or prior.value is None or current.value is None:
         return []
-    if prior.basis == "currency":
-        return [[("text", "The figures are in different currencies, so no change is shown.")]]
-    if prior.basis == "length":
-        return [[("text", "The periods are different lengths.")]]
-    if current.value == prior.value and measure != "margin":
-        return [[
-            ("text", f"{figure} was unchanged from "),
-            _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-            ("text", " at "),
-            _link_fact(current.fact),
-            ("text", "."),
-        ]]
-    if measure == "margin":
-        return _margin_lines(current, prior)
-    if measure == "net_debt":
-        word = _higher(current.value, prior.value)
-        return [[
-            ("text", "It was "),
-            ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-            ("text", f" {word} than "),
-            _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-            ("text", "."),
-        ]]
-    if _displays_match(current, prior):
-        return [[
-            ("text", f"{figure} was unchanged from "),
-            _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-            ("text", " at "),
-            _link_fact(current.fact),
-            ("text", "."),
-        ]]
-    pct = percent_change(current.value, prior.value)
-    if pct == 0:
-        word = _higher(current.value, prior.value)
-        return [[
-            ("text", "It was "),
-            ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-            ("text", f" {word} than "),
-            _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-            ("text", "."),
-        ]]
-    sign_flip = current.value != 0 and prior.value != 0 and (current.value > 0) != (prior.value > 0)
-    if pct is None:
-        reason = ""
-        if prior.value == 0:
-            reason = "the earlier figure was zero"
-        elif prior.value < 0 < current.value or (prior.value < 0 and current.value == 0):
-            reason = "the figure changed from a loss to a profit"
-        elif current.value < 0 < prior.value:
-            reason = "the figure changed from a profit to a loss"
-        lines = []
-        if reason:
-            lines.append([
-                ("text", f"{figure} was "),
-                _link_fact(current.fact),
-                ("text", " in "),
-                _period_link(period_phrase(current.kind, current.period_start, current.period_end), current.fact),
-                ("text", ", compared with "),
-                _link_fact(prior.fact),
-                ("text", " in "),
-                _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-                ("text", f". A percentage change is not shown because {reason}."),
-            ])
-        else:
-            word = _higher(current.value, prior.value)
-            lines.append([
-                ("text", "It was "),
-                ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-                ("text", f" {word} than "),
-                _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-                ("text", "."),
-            ])
-        if sign_flip and not reason:
-            pass
-        return lines
-    direction = _direction(current.value, prior.value)
-    if direction == "was unchanged":
-        return [[
-            ("text", f"{figure} was unchanged from "),
-            _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-            ("text", " at "),
-            _link_fact(current.fact),
-            ("text", "."),
-        ]]
-    part = _percent_tuple(figure, current, prior, show_measure(abs(pct), "percent"))
-    if part is None:
-        return []
-    return [[
-        ("text", f"It {direction} "),
-        part,
-        ("text", " from "),
-        _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact),
-        ("text", "."),
-    ]]
-
-
-def _change_parts_de(figure: str, current: Cell, prior: Cell, measure: str) -> list[list[tuple]]:
-    if not prior.available or prior.fact is None or current.fact is None or prior.value is None or current.value is None:
-        return []
-    if prior.basis == "currency":
-        return [[("text", phrase("C6.currency"))]]
-    if prior.basis == "length":
-        return [[("text", phrase("C6.lengths"))]]
-    earlier = _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact)
-    if current.value == prior.value and measure != "margin":
-        return [[
-            ("text", f"Der Wert der Position „{figure}“ blieb gegenüber dem "),
-            earlier,
-            ("text", " unverändert bei "),
-            _link_fact(current.fact),
-            ("text", "."),
-        ]]
-    if measure == "margin":
-        return _margin_lines(current, prior)
-    if measure == "net_debt":
-        word = "höher" if current.value >= prior.value else "niedriger"
-        return [[
-            ("text", "Der Wert war um "),
-            ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-            ("text", f" {word} als im "),
-            earlier,
-            ("text", "."),
-        ]]
-    if _displays_match(current, prior):
-        return [[
-            ("text", f"Der Wert der Position „{figure}“ blieb gegenüber dem "),
-            earlier,
-            ("text", " unverändert bei "),
-            _link_fact(current.fact),
-            ("text", "."),
-        ]]
-    pct = percent_change(current.value, prior.value)
-    if pct == 0:
-        word = "höher" if current.value >= prior.value else "niedriger"
-        return [[
-            ("text", "Der Wert war um "),
-            ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-            ("text", f" {word} als im "),
-            earlier,
-            ("text", "."),
-        ]]
-    if pct is None:
-        if prior.value == 0:
-            reason = phrase("C4.reason.zero")
-        elif prior.value < 0 < current.value or (prior.value < 0 and current.value == 0):
-            reason = phrase("C4.reason.loss_to_profit")
-        elif current.value < 0 < prior.value:
-            reason = phrase("C4.reason.profit_to_loss")
-        else:
-            word = "höher" if current.value >= prior.value else "niedriger"
-            return [[
-                ("text", "Der Wert war um "),
-                ("link", show_measure(abs(current.value - prior.value), current.unit), fact_href(current.fact)),
-                ("text", f" {word} als im "),
-                earlier,
-                ("text", "."),
-            ]]
-        return [[
-            ("text", f"Der Wert der Position „{figure}“ lag bei "),
-            _link_fact(current.fact),
-            ("text", " im "),
-            _period_link(period_phrase(current.kind, current.period_start, current.period_end), current.fact),
-            ("text", ", verglichen mit "),
-            _link_fact(prior.fact),
-            ("text", " im "),
-            earlier,
-            ("text", f". Eine prozentuale Veränderung wird nicht angezeigt, weil {reason}."),
-        ]]
-    verb = "stieg" if _direction(current.value, prior.value) == "rose" else "sank"
-    part = _percent_tuple(figure, current, prior, show_measure(abs(pct), "percent"))
-    if part is None:
-        return []
-    return [[
-        ("text", f"Der Wert der Position „{figure}“ {verb} um "),
-        part,
-        ("text", " gegenüber dem "),
-        earlier,
-        ("text", "."),
-    ]]
     if prior.basis == "currency":
         return [[("text", "The figures are in different currencies, so no change is shown.")]]
     if prior.basis == "length":
@@ -1236,18 +921,6 @@ def _right_head(cell: Cell | None, current: Fact, form: str) -> str:
 
 
 def _phrase_for(head: str) -> str:
-    if german():
-        if head == EN["same_six"]:
-            return choose(phrase("S1.period.same_ytd"), {"sechs|neun": "sechs"})
-        if head == EN["same_nine"]:
-            return choose(phrase("S1.period.same_ytd"), {"sechs|neun": "neun"})
-        names = {
-            EN["prior_quarter"]: "S1.period.prior_quarter",
-            EN["same_quarter"]: "S1.period.same_quarter",
-            EN["prior_year"]: "S1.period.prior_year",
-        }
-        ident = names.get(head, "")
-        return phrase(ident) if ident else ""
     phrases = {
         EN["prior_quarter"]: EN["phrase_prior_quarter"],
         EN["same_quarter"]: EN["phrase_same_quarter"],
@@ -1256,22 +929,6 @@ def _phrase_for(head: str) -> str:
         EN["prior_year"]: EN["phrase_prior_year"],
     }
     return phrases.get(head, "")
-
-
-def _show_head(head: str) -> str:
-    if not german():
-        return head
-    if head == EN["same_six"]:
-        return choose(phrase("H1.same_ytd"), {"sechs|neun": "sechs"})
-    if head == EN["same_nine"]:
-        return choose(phrase("H1.same_ytd"), {"sechs|neun": "neun"})
-    names = {
-        EN["prior_quarter"]: "H1.prior_quarter",
-        EN["same_quarter"]: "H1.same_quarter",
-        EN["prior_year"]: "H1.prior_year",
-    }
-    ident = names.get(head, "")
-    return phrase(ident) if ident else head
 
 
 def _scale(values: list[Decimal]) -> tuple[Decimal, Decimal]:
@@ -1325,19 +982,13 @@ def _chart(
         if not cell.available or cell.fact is None or cell.value is None:
             if cell.basis == "structural":
                 period = cell.missing_period or "the prior quarter"
-                if german():
-                    template, text = _german_gap(label, period, structural=True, head=head)
-                else:
-                    text = f"{label} for the prior quarter is not available for this filing."
-                    template = "M6"
+                text = f"{label} for the prior quarter is not available for this filing."
+                template = "M6"
             else:
                 period = cell.missing_period or "the prior period"
-                if german():
-                    template, text = _german_gap(label, period, structural=False, head=head)
-                else:
-                    text = f"{label} for {period} is not in the filings White Cliff read, so no change is shown."
-                    template = "M2"
-            rows.append(("missing", _show_head(head), text, template))
+                text = f"{label} for {period} is not in the filings White Cliff read, so no change is shown."
+                template = "M2"
+            rows.append(("missing", head, text, template))
             continue
         caption = column_header(cell.kind, cell.period_start, cell.period_end)
         rows.append(("value", head, caption, cell))
@@ -1377,11 +1028,11 @@ def _chart(
             link, shown, _href = _value_link(cell.fact)
             left, width = _bar_box(cell.value, zero, span)
             negative = " neg" if cell.value < 0 else ""
-            spoken.append(f"{_show_head(head)}, {caption}: {shown}" if caption else f"{_show_head(head)}: {shown}")
+            spoken.append(f"{head}, {caption}: {shown}" if caption else f"{head}: {shown}")
             date = f'<p class="bd">{html.escape(caption)}</p>' if caption else ""
             items.append(
                 f'<li class="bar-row old" style="--i:{index}">'
-                f'<div class="bar-text"><p class="bh">{html.escape(_show_head(head))}</p>'
+                f'<div class="bar-text"><p class="bh">{html.escape(head)}</p>'
                 f'<p class="bv">{link}</p>{date}</div>'
                 f'<div class="bar-track" style="--zero:{zero:.2f}%" aria-hidden="true">'
                 f'<div class="fill{negative}" style="left:{left}%;width:{width}%"></div></div></li>'
@@ -1409,21 +1060,11 @@ def _s1_clause(current: Cell, prior: Cell, measure: str, phrase: str, label: str
         return None
     period = _anchor("per", phrase, fact_href(prior.fact))
     if _displays_match(current, prior):
-        if german():
-            return "unchanged", "blieb unverändert gegenüber " + period
         return "unchanged", "was unchanged from " + period
     pct = percent_change(current.value, prior.value)
     if measure == "net_debt" or pct is None or pct == 0:
         diff = show_measure(abs(current.value - prior.value), current.unit)
         linked = _anchor("pct", diff, fact_href(current.fact))
-        if german():
-            word = "höher" if current.value >= prior.value else "niedriger"
-            if phrase.startswith("den "):
-                named = _anchor("per", phrase, fact_href(prior.fact))
-                return "amount", f"war um {linked} {word} als in {named}"
-            bare = phrase[4:] if phrase.startswith("dem ") else phrase
-            named = _anchor("per", bare, fact_href(prior.fact))
-            return "amount", f"war um {linked} {word} als im {named}"
         word = "higher" if current.value >= prior.value else "lower"
         return "amount", f"was {linked} {word} than {period}"
     direction = _direction(current.value, prior.value)
@@ -1436,9 +1077,6 @@ def _s1_clause(current: Cell, prior: Cell, measure: str, phrase: str, label: str
     percent, note = _percent_note(fields, "face")
     _attach_note(note)
     period = _anchor("per", phrase, fields["prior_href"])
-    if german():
-        verb = "stieg" if direction == "rose" else "sank"
-        return "change", f"{verb} um {percent} gegenüber {period}"
     return "change", f"{direction} {percent} from {period}"
 
 
@@ -1446,7 +1084,7 @@ def _anchor(class_name: str, display: str, href: str) -> str:
     if not href.startswith("https://www.sec.gov/"):
         raise ValueError("number without a filing link")
     folded = display.casefold()
-    if class_name == "pct" and "percent" not in folded and "prozent" not in folded:
+    if class_name == "pct" and "percent" not in folded:
         class_name = "fig"
     return (
         f'<a class="{class_name}" href="{html.escape(href, quote=True)}">{html.escape(display)}</a>'
@@ -1458,13 +1096,8 @@ def _margin_lines(current: Cell, prior: Cell) -> list[list[tuple]]:
     delta = _margin_gap(current.value, prior.value)
     period = _period_link(period_phrase(prior.kind, prior.period_start, prior.period_end), prior.fact)
     if delta == 0:
-        if german():
-            return [[("text", "Der Wert blieb unverändert gegenüber "), period, ("text", ".")]]
         return [[("text", "It was unchanged from "), period, ("text", ".")]]
     linked = ("link", show_measure(abs(delta), "percentage points"), fact_href(current.fact))
-    if german():
-        verb = "stieg" if delta > 0 else "sank"
-        return [[("text", f"Der Wert {verb} um "), linked, ("text", " gegenüber "), period, ("text", ".")]]
     verb = "rose" if delta > 0 else "fell"
     return [[("text", f"It {verb} "), linked, ("text", " from "), period, ("text", ".")]]
 
@@ -1483,8 +1116,6 @@ def _margin_clause(current: Cell, prior: Cell, spoken: str, label: str = "") -> 
     delta = _margin_gap(current.value, prior.value)
     period = _anchor("per", spoken, fact_href(prior.fact))
     if delta == 0:
-        if german():
-            return "unchanged", "blieb unverändert gegenüber " + period
         return "unchanged", "was unchanged from " + period
     display = show_measure(abs(delta), "percentage points")
     noted = _margin_note(label, current, prior, display)
@@ -1493,9 +1124,6 @@ def _margin_clause(current: Cell, prior: Cell, spoken: str, label: str = "") -> 
     else:
         linked, note = noted
         _attach_note(note)
-    if german():
-        verb = "stieg" if delta > 0 else "sank"
-        return "change", f"{verb} um {linked} gegenüber {period}"
     verb = "rose" if delta > 0 else "fell"
     return "change", f"{verb} {linked} from {period}"
 
@@ -1515,8 +1143,8 @@ def _margin_short(current: Cell, last: Cell | None, year: Cell | None, form: str
             clauses.append(clause[1])
     if not dated or not clauses:
         return ""
-    body = (" und " if german() else " and ").join(clauses)
-    lead = "Der Wert " if german() else "It "
+    body = " and ".join(clauses)
+    lead = "It "
     notes = how_we_got_this("".join(_OPEN_NOTES))
     _OPEN_NOTES.clear()
     return f'<div class="cmp-slot"><p class="cmp" data-template="U8">{lead}{body}.</p>\n{notes}</div>\n'
@@ -1539,15 +1167,13 @@ def _short_line(label, current, last, year, measure, form, chunks: list[str]) ->
         if clause is not None:
             clauses.append(clause)
     if dated and clauses and not all(kind == "unchanged" for kind, _html in clauses):
-        body = " und ".join(html_clause for _kind, html_clause in clauses) if german() else " and ".join(
-            html_clause for _kind, html_clause in clauses
-        )
+        body = " and ".join(html_clause for _kind, html_clause in clauses)
         notes = "".join(_OPEN_NOTES)
         _OPEN_NOTES.clear()
-        lead = "Der Wert " if german() else "It "
+        lead = "It "
         return f'<div class="cmp-slot"><p class="cmp" data-template="S1">{lead}{body}.</p>\n{how_we_got_this(notes)}</div>\n'
     if dated and len(clauses) == 1 and clauses[0][0] == "unchanged":
-        lead = "Der Wert " if german() else "It "
+        lead = "It "
         return f'<div class="cmp-slot"><p class="cmp" data-template="S1">{lead}{clauses[0][1]}.</p></div>\n'
     if dated and len(clauses) > 1 and all(kind == "unchanged" for kind, _html in clauses):
         copied = _retitled(chunks, "C3")
@@ -1599,23 +1225,6 @@ def _percent_clause(current: Cell, prior: Cell, measure: str, label: str) -> tup
     ):
         return None
     phrase = period_phrase(prior.kind, prior.period_start, prior.period_end)
-    if german():
-        if current.value == prior.value:
-            return "unchanged", [("text", "blieb unverändert gegenüber dem " + phrase)]
-        pct = percent_change(current.value, prior.value)
-        if pct is None:
-            return None
-        if pct == 0 or _direction(current.value, prior.value) == "was unchanged":
-            return "unchanged", [("text", "blieb unverändert gegenüber dem " + phrase)]
-        verb = "stieg" if _direction(current.value, prior.value) == "rose" else "sank"
-        part = _percent_tuple(label, current, prior, show_measure(abs(pct), "percent"))
-        if part is None:
-            return ("omit", [])
-        return "change", [
-            ("text", f"{verb} um "),
-            part,
-            ("text", " gegenüber dem " + phrase),
-        ]
     if current.value == prior.value:
         return "unchanged", [("text", "was unchanged from " + phrase)]
     pct = percent_change(current.value, prior.value)
@@ -1634,10 +1243,10 @@ def _percent_clause(current: Cell, prior: Cell, measure: str, label: str) -> tup
 
 
 def _it_line(clauses: list[list[tuple]]) -> list[tuple]:
-    parts: list[tuple] = [("text", "Der Wert " if german() else "It ")]
+    parts: list[tuple] = [("text", "It ")]
     for index, clause in enumerate(clauses):
         if index:
-            parts.append(("text", " und " if german() else ", and "))
+            parts.append(("text", ", and "))
         parts.extend(clause)
     parts.append(("text", "."))
     return parts
@@ -1650,14 +1259,10 @@ def _append_changes(chunks, label, current, last, year, measure, form_words, fil
             continue
         if not column.available:
             if column.basis == "length":
-                text = phrase("C6.lengths") if german() else "The periods are different lengths."
+                text = "The periods are different lengths."
                 chunks.append(_parts_html("C6", [("text", text)], "change-line"))
             if column.basis == "currency":
-                text = (
-                    phrase("C6.currency")
-                    if german()
-                    else "The figures are in different currencies, so no change is shown."
-                )
+                text = "The figures are in different currencies, so no change is shown."
                 chunks.append(_parts_html("C6", [("text", text)], "change-line"))
             continue
         clause = _percent_clause(current, column, measure, label)
@@ -1667,29 +1272,18 @@ def _append_changes(chunks, label, current, last, year, measure, form_words, fil
             held.append((column, clause[0], clause[1]))
         if column.revised_from is not None and column.fact is not None and current.fact is not None:
             when = long_date(filed) if filed else "the filing date"
-            if german():
-                chunks.append(_parts_html("C5", [
-                    ("text", "Der Wert im "),
-                    _period_link(period_phrase(column.kind, column.period_start, column.period_end), column.fact),
-                    ("text", f" wird so gezeigt, wie er im am "),
-                    ("link", when, _filing_href(current.fact.source.url)),
-                    ("text", f" eingereichten Bericht ({form_words}) rückwirkend angepasst wurde; der frühere Bericht wies "),
-                    _link_fact(column.revised_from),
-                    ("text", " aus."),
-                ], "change-line"))
-            else:
-                period = period_phrase(column.kind, column.period_start, column.period_end)
-                if period.startswith("the "):
-                    period = period[4:]
-                chunks.append(_parts_html("C5", [
-                    ("text", "The "),
-                    _period_link(period, column.fact),
-                    ("text", f" figure is shown as restated in the {form_words} filed on "),
-                    ("link", when, _filing_href(current.fact.source.url)),
-                    ("text", "; the earlier filing showed "),
-                    _link_fact(column.revised_from),
-                    ("text", "."),
-                ], "change-line"))
+            period = period_phrase(column.kind, column.period_start, column.period_end)
+            if period.startswith("the "):
+                period = period[4:]
+            chunks.append(_parts_html("C5", [
+                ("text", "The "),
+                _period_link(period, column.fact),
+                ("text", f" figure is shown as restated in the {form_words} filed on "),
+                ("link", when, _filing_href(current.fact.source.url)),
+                ("text", "; the earlier filing showed "),
+                _link_fact(column.revised_from),
+                ("text", "."),
+            ], "change-line"))
     if len(held) == 2 and all(kind == "unchanged" for _column, kind, _parts in held):
         for column, _kind, _parts in held:
             _emit_lines(chunks, label, _change_parts(label, current, column, measure))
@@ -1698,56 +1292,8 @@ def _append_changes(chunks, label, current, last, year, measure, form_words, fil
         chunks.append(_parts_html("C2", _it_line([parts for _column, _kind, parts in held]), "change-line"))
 
 
-_INPUT_LABEL = {
-    "gross profit": "LBL.gross_profit",
-    "revenue": "LBL.revenue",
-    "prior revenue": "LBL.revenue",
-    "operating income": "LBL.operating_income",
-    "net income": "LBL.net_income",
-    "debt": "LBL.debt",
-    "cash": "LBL.cash",
-}
-
-
-def _input_name(name: str) -> str:
-    if german() and name in _INPUT_LABEL:
-        return phrase(_INPUT_LABEL[name])
-    return name
-
-
-def _fill_formula(ident: str, slots: dict[str, str]) -> str:
-    text = phrase(ident)
-    for key in ("period_prev", "period", "a", "b"):
-        if key in slots:
-            text = text.replace("{" + key + "}", slots[key])
-    return text
-
-
 def _computed_formula(role: str, inputs: list | None = None) -> str:
     used = list(inputs or [])
-    if german():
-        revenue = phrase("LBL.revenue")
-        if role == "gross_margin":
-            return phrase("LBL.gross_margin")
-        if role == "operating_margin":
-            return phrase("LBL.operating_margin")
-        if role == "net_margin":
-            return phrase("LBL.net_margin")
-        if role == "net_debt":
-            debt = used[0][1] if used else None
-            return _fill_formula("E2.formula.minus", {"a": _debt_noun(debt), "b": phrase("LBL.cash")})
-        if role == "yoy_change" and len(used) >= 2:
-            current, prior = used[0][1], used[1][1]
-            noun = phrase("LBL.revenue_contract") if current.concept == "RevenueFromContractWithCustomerExcludingAssessedTax" else revenue
-            return _fill_formula(
-                "E2.formula.yoy",
-                {
-                    "a": noun,
-                    "period": period_phrase(current.period.kind, current.period.start, current.period.end or ""),
-                    "period_prev": period_phrase(prior.period.kind, prior.period.start, prior.period.end or ""),
-                },
-            )
-        return ""
     if role == "gross_margin":
         return phrase("LBL.gross_margin")
     if role == "operating_margin":
@@ -1826,7 +1372,7 @@ def _explain_block(role: str, fact: Fact, company: str, statement: str, formula:
     amount = _explain_amount(role, fact, inputs)
     if fact.period.kind == "instant":
         line = label
-        if role == "net_debt" and not german() and len(inputs) >= 2:
+        if role == "net_debt" and len(inputs) >= 2:
             from white_cliff.explain import _net_debt_phrase
 
             named = _net_debt_phrase(inputs[0][1], inputs[1][1])
@@ -1837,14 +1383,6 @@ def _explain_block(role: str, fact: Fact, company: str, statement: str, formula:
             {"company": company, "line": line},
             {"amount": amount, "date": _period_link(long_date(fact.period.end or ""), fact)},
         )
-        if german():
-            parts = []
-            if role == "operating_cash_flow":
-                parts.append(_parts_html("E1", [("text", phrase("E1.example"))]))
-            parts.append(_parts_html("E2", sentence))
-            if formula:
-                parts.append(_parts_html("E2", [("text", phrase("E2.formula.label") + " " + formula)]))
-            return "".join(parts)
         parts = [
             _parts_html("E1", [("text", f"{label} is {definition}.")]),
             _parts_html("E2", sentence),
@@ -1854,25 +1392,10 @@ def _explain_block(role: str, fact: Fact, company: str, statement: str, formula:
             for index, (name, source) in enumerate(inputs):
                 if index:
                     input_parts.append(("text", " and " if index == len(inputs) - 1 else ", "))
-                input_parts.append(("text", f"{_input_name(name)} of "))
+                input_parts.append(("text", f"{name} of "))
                 input_parts.append(_link_fact(source))
             input_parts.append(("text", "."))
             parts.append(_parts_html("E2", input_parts))
-        return "".join(parts)
-    if german():
-        parts = []
-        if role == "operating_cash_flow":
-            parts.append(_parts_html("E1", [("text", phrase("E1.example"))]))
-        source = statement or phrase("ST.s.income")
-        parts.append(_parts_html("E2", [
-            ("text", f"Bei {company} lag der Wert der Position „{label}“ bei "),
-            amount,
-            ("text", " im "),
-            _period_link(period, fact),
-            ("text", f". Er stammt aus der {source}, Position „{label}“."),
-        ]))
-        if formula:
-            parts.append(_parts_html("E2", [("text", phrase("E2.formula.label") + " " + formula)]))
         return "".join(parts)
     parts = [
         _parts_html("E1", [("text", f"{label} is {definition}.")]),
@@ -1889,7 +1412,7 @@ def _explain_block(role: str, fact: Fact, company: str, statement: str, formula:
         for index, (name, source) in enumerate(inputs):
             if index:
                 input_parts.append(("text", " and " if index == len(inputs) - 1 else ", "))
-            input_parts.append(("text", f"{_input_name(name)} of "))
+            input_parts.append(("text", f"{name} of "))
             input_parts.append(_link_fact(source))
         input_parts.append(("text", "."))
         parts.append(_parts_html("E2", input_parts))
@@ -1897,25 +1420,6 @@ def _explain_block(role: str, fact: Fact, company: str, statement: str, formula:
 
 
 def _threshold(check_id: str, label: str) -> str:
-    if german():
-        if check_id == "C1":
-            text = phrase("C1.threshold")
-        elif check_id in {"C2", "C3"}:
-            subject = "die Vorräte" if check_id == "C3" else "die Forderungen"
-            other = "der Umsatz" if label == "revenue" or check_id == "C2" else "die Umsatzkosten"
-            text = choose(
-                phrase("C2C3.threshold"),
-                {"die Forderungen|die Vorräte": subject, "der Umsatz|die Umsatzkosten": other},
-            )
-        elif check_id == "C4":
-            text = phrase("C4.threshold")
-        elif check_id == "C6":
-            text = phrase("C6.threshold")
-        elif check_id == "C7":
-            text = phrase("C7.threshold")
-        else:
-            text = phrase("C8.threshold")
-        return f'<p data-template="THRESHOLD" data-constant="threshold">{html.escape(text)}</p>\n'
     if check_id == "C1":
         text = f"This check marks results below {format(CASH_CONVERSION, '.2f')} times."
     elif check_id == "C2":
@@ -1942,262 +1446,22 @@ def _marker(outcome: str, reason: str) -> str:
     elif outcome == "consistent":
         text = phrase("U10.marker.notmarked")
     else:
-        plain = reason if not german() else _german_reason(reason)
+        plain = reason
         if not plain:
             return ""
         text = phrase("U10.marker.notrun").replace("{plain reason}", plain)
     return f'<p class="marker" data-template="MARKER">{html.escape(text)}</p>\n'
 
 
-def _german_figure(name: str) -> str | None:
-    """A check's figure name from the cleared labels. Unrecorded German omits the line."""
-    from white_cliff.lexicon import UNREVIEWED
-
-    labels = {
-        "Operating income": "LBL.operating_income",
-        "Net income": "LBL.net_income",
-        "Revenue": "LBL.revenue",
-        "Gross profit": "LBL.gross_profit",
-        "Diluted shares": "LBL.diluted_shares",
-        "Income tax": "LBL.income_tax",
-        "Accounts receivable": "LBL.accounts_receivable",
-        "Operating cash flow": "LBL.ocf",
-        "Inventory": "LBL.inventory",
-        "Cost of sales": "LBL.cost_of_sales",
-        "Basic shares": "LBL.basic_shares",
-        "Pre-tax income": "LBL.pretax",
-    }
-    ident = labels.get(name)
-    if ident is None:
-        return None
-    text = phrase(ident)
-    if text == UNREVIEWED:
-        return None
-    return text
-
-
-def _german_reason(reason: str) -> str | None:
-    from white_cliff.lexicon import UNREVIEWED
-
-    copied = shown_copy(reason)
-    if copied != reason:
-        if copied == UNREVIEWED:
-            return None
-        return copied
-    suffix = " is not in the filing."
-    if reason.endswith(suffix):
-        figure = _german_figure(reason[: -len(suffix)])
-        if figure is None:
-            return None
-        return phrase("K.notrun.missing").replace("{figure}", figure)
-    return None
-
-
-def _linked(display: str, href: str) -> str:
-    return f'<a href="{html.escape(href, quote=True)}">{html.escape(display)}</a>'
-
-
-def _pct_num(value: Decimal) -> str:
-    from white_cliff.german import german_number
-
-    return german_number(abs(value), 1)
-
-
-def _date_link(fact: Fact) -> str:
-    return _linked(long_date(fact.period.end or ""), _filing_href(fact.source.url))
-
-
-def _period_html(fact: Fact) -> str:
-    return _linked(
-        period_phrase(fact.period.kind, fact.period.start, fact.period.end or ""),
-        _filing_href(fact.source.url),
-    )
-
-
 def _item_label(concept: str) -> str | None:
     """The plain item name. An unrecorded or unknown type is omitted, never the internal name."""
-    from white_cliff.lexicon import STRINGS, UNREVIEWED
-
-    pair = STRINGS.get("C4.label." + concept)
-    if pair is None:
+    english = STRINGS.get("C4.label." + concept)
+    if english is None:
         return None
-    english, deutsch = pair
-    if not german():
-        return ITEM_LABELS.get(concept, english)
-    if deutsch == UNREVIEWED:
-        return None
-    return deutsch
-
-
-def _check_numbers_de(result: CheckResult) -> str:
-    from white_cliff.german import german_number
-    from white_cliff.lexicon import STRINGS
-
-    facts = list(result.facts)
-
-    def paragraph(body: str) -> str:
-        return f'<p data-template="NUMBERS">{body}</p>\n'
-
-    if result.check_id == "C1" and len(facts) >= 2:
-        ocf, ni = facts[0], facts[1]
-        template = STRINGS["C1.numbers"][1]
-        slots = {
-            "OCF": _linked(show_measure(ocf.value, ocf.unit), fact_href(ocf)),
-            "NI": _linked(show_measure(ni.value, ni.unit), fact_href(ni)),
-            "period": _period_html(ocf),
-            "ratio": _linked(german_number(result.numbers["ratio"], 1), fact_href(ocf)),
-        }
-        if "ratio_prior" in result.numbers and len(facts) >= 4:
-            prior = facts[2]
-            slots["ratio_prior"] = _linked(german_number(result.numbers["ratio_prior"], 1), fact_href(prior))
-            slots["period_prior"] = _period_html(prior)
-        else:
-            template = template.split(" (")[0] + "."
-        return _period_lead(ocf) + paragraph(fill(template, slots))
-    if result.check_id == "C2" and len(facts) >= 4:
-        ar_now, ar_then, rev_now, rev_then = facts[:4]
-        template = choose(
-            STRINGS["C2.numbers"][1],
-            {
-                "stiegen|sanken": "stiegen" if result.numbers["g_ar"] > 0 else "sanken",
-                "stieg|sank": "stieg" if result.numbers["g_rev"] > 0 else "sank",
-            },
-        )
-        g_ar, ar_note = _growth_slot(
-            "Accounts receivable",
-            ar_now,
-            ar_then,
-            result.numbers["g_ar"],
-            _pct_num(result.numbers["g_ar"]),
-        )
-        g_rev, rev_note = _growth_slot(
-            "Revenue",
-            rev_now,
-            rev_then,
-            result.numbers["g_rev"],
-            _pct_num(result.numbers["g_rev"]),
-        )
-        return paragraph(fill(template, {
-            "fy_prior": _date_link(ar_then),
-            "fy": _date_link(ar_now),
-            "g_AR": g_ar,
-            "g_Rev": g_rev,
-            "days_t": _linked(german_number(result.numbers["days_now"], 1), fact_href(ar_now)),
-            "days_p": _linked(german_number(result.numbers["days_then"], 1), fact_href(ar_then)),
-        })) + ar_note + rev_note
-    if result.check_id == "C3" and len(facts) >= 4:
-        inv_now, inv_then, cost_now, cost_then = facts[:4]
-        revenue = result.labels.get("cost") == "revenue"
-        template = choose(
-            STRINGS["C3.numbers"][1],
-            {
-                "stiegen|sanken": "stiegen" if result.numbers["g_inv"] > 0 else "sanken",
-                "die Umsatzkosten|der Umsatz": "der Umsatz" if revenue else "die Umsatzkosten",
-                "stiegen|sanken / stieg|sank": (
-                    ("stieg" if result.numbers["g_cost"] > 0 else "sank")
-                    if revenue
-                    else ("stiegen" if result.numbers["g_cost"] > 0 else "sanken")
-                ),
-            },
-        )
-        g_inv, inv_note = _growth_slot(
-            "Inventory",
-            inv_now,
-            inv_then,
-            result.numbers["g_inv"],
-            _pct_num(result.numbers["g_inv"]),
-        )
-        g_cost, cost_note = _growth_slot(
-            "Revenue" if revenue else "Cost of sales",
-            cost_now,
-            cost_then,
-            result.numbers["g_cost"],
-            _pct_num(result.numbers["g_cost"]),
-        )
-        return paragraph(fill(template, {
-            "fy_prior": _date_link(inv_then),
-            "fy": _date_link(inv_now),
-            "g_Inv": g_inv,
-            "g_Cost": g_cost,
-        })) + inv_note + cost_note
-    if result.check_id == "C4" and result.items:
-        operating = facts[-1]
-        lines = []
-        for item in result.items:
-            template = choose(
-                STRINGS["C4.numbers"][1],
-                {"einen Aufwand|einen Ertrag": "einen Aufwand" if item.charge else "einen Ertrag"},
-            )
-            share = (item.share * Decimal(100)).quantize(Decimal("0.1"))
-            label = _item_label(item.fact.concept)
-            if label is None:
-                continue
-            lines.append(paragraph(fill(template, {
-                "period": _period_html(item.fact),
-                "item plain label": html.escape(label),
-                "value": _linked(show_measure(item.fact.value, item.fact.unit), fact_href(item.fact)),
-                "share": _linked(_pct_num(share), fact_href(item.fact)),
-                "OI": _linked(show_measure(operating.value, operating.unit), fact_href(operating)),
-            })))
-        return "".join(lines)
-    if result.check_id == "C6" and len(facts) >= 2:
-        now, earlier = facts[0], facts[1]
-        growth = result.numbers["growth"]
-        gap = result.numbers["gap"]
-        first, second = STRINGS["C6.numbers"][1].split(". ", 1)
-        first = choose(first, {"stieg|sank": "stieg" if growth > 0 else "sank"})
-        growth_link, growth_note = _growth_slot(
-            "Diluted share count",
-            now,
-            earlier,
-            growth,
-            _pct_num(growth),
-        )
-        body = paragraph(fill(first + ".", {
-            "period_prior": _period_html(earlier),
-            "period": _period_html(now),
-            "growth": growth_link,
-        })) + growth_note
-        if gap >= 0:
-            body += paragraph(fill(second, {
-                "period": _period_html(now),
-                "gap": _linked(_pct_num(gap), fact_href(now)),
-            }))
-        return body
-    if result.check_id == "C7":
-        lines = []
-        gross, operating = STRINGS["C7.numbers"][1].split(". ", 1)
-        if "gm_delta" in result.numbers and len(facts) >= 4:
-            lines.append(paragraph(fill(gross + ".", {
-                "gm_t": _linked(_pct_num(result.numbers["gm_now"]), fact_href(facts[2])),
-                "period": _period_html(facts[0]),
-                "gm_p": _linked(_pct_num(result.numbers["gm_then"]), fact_href(facts[3])),
-                "period_prior": _period_html(facts[1]),
-                "d": _linked(_pct_num(result.numbers["gm_delta"]), fact_href(facts[2])),
-            })))
-        if "om_delta" in result.numbers:
-            oi = facts[-2]
-            operating = operating.replace("{d}", "{d_om}", 1)
-            lines.append(paragraph(fill(operating, {
-                "om_t": _linked(_pct_num(result.numbers["om_now"]), fact_href(oi)),
-                "om_p": _linked(_pct_num(result.numbers["om_then"]), fact_href(oi)),
-                "d_om": _linked(_pct_num(result.numbers["om_delta"]), fact_href(oi)),
-            })))
-        return "".join(lines)
-    if result.check_id == "C8" and facts:
-        return paragraph(fill(STRINGS["U10.C8.numbers"][1], {
-            "rate_t": _linked(_pct_num(result.numbers["rate_now"]), fact_href(facts[0])),
-            "period": _period_html(facts[0]),
-            "rate_p": _linked(_pct_num(result.numbers["rate_then"]), fact_href(facts[1])),
-            "period_prior": _period_html(facts[1]),
-            "d": _linked(_pct_num(result.numbers["delta"]), fact_href(facts[0])),
-        }))
-    return ""
+    return ITEM_LABELS.get(concept, english)
 
 
 def _check_numbers(result: CheckResult) -> str:
-    if german():
-        return _check_numbers_de(result)
     facts = list(result.facts)
     if result.check_id == "C1" and len(facts) >= 2:
         ocf, ni = facts[0], facts[1]
@@ -2434,19 +1698,14 @@ def _check_aside(result: CheckResult) -> str:
     """Threshold, why, ordinary causes and the formula, behind Explain."""
     label = result.labels.get("cost", "cost of sales")
     parts = [_threshold(result.check_id, label)]
-    if german():
-        why = phrase(result.check_id + ".why")
-    else:
-        why = WHY[result.check_id]
+    why = WHY[result.check_id]
     if result.check_id == "C1":
         causes = phrase("U10.C1.oc")
-    elif german():
-        causes = phrase(result.check_id + ".oc")
     else:
         causes = CAUSES[result.check_id]
     parts.append(f'<p data-template="WHY">{html.escape(why)}</p>\n')
     parts.append(f'<p data-template="CAUSES">{html.escape(causes)}</p>\n')
-    if result.formula and not german():
+    if result.formula:
         formula = html.escape(phrase("E2.formula.label") + " " + result.formula)
         parts.append(f'<p data-template="FORMULA">{formula}.</p>\n')
     return "".join(parts)
@@ -2520,8 +1779,7 @@ def _role_of(explained, kind: str, identifier: str) -> tuple[str, Fact | None, l
 
 
 def _statement(name: str) -> str:
-    if not german():
-        return name
+    return name
     names = {
         "Income statement": "ST.income",
         "Balance sheet": "ST.balance",
@@ -2535,9 +1793,8 @@ def _statement(name: str) -> str:
 
 
 def _statement_sentence(name: str) -> str:
-    """The statement noun that follows 'aus der'."""
-    if not german():
-        return name
+    """The statement noun."""
+    return name
     names = {
         "Income statement": "ST.s.income",
         "Balance sheet": "ST.s.balance",
@@ -2560,12 +1817,6 @@ def _with_stop(name: str) -> str:
 
 def _section_parts(names: str, statement: str, company: str, form_words: str, fact: Fact) -> list[tuple]:
     period = _period_link(period_phrase(fact.period.kind, fact.period.start, fact.period.end or ""), fact)
-    if german():
-        return [
-            ("text", f"Dieser Abschnitt zeigt {names} im "),
-            period,
-            ("text", f", entnommen aus der {statement} im Bericht ({form_words}) von {_with_stop(company)}"),
-        ]
     return [
         ("text", f"This section shows {names} from the {statement} in {company}'s {form_words} for "),
         period,
@@ -2587,10 +1838,7 @@ def build_additions(
 ) -> Additions:
     facts = explained.store.facts()
     prior_facts = prior_facts or []
-    if german():
-        form_words = "Jahresbericht" if form == "10-K" else "Quartalsbericht" if form == "10-Q" else "Bericht"
-    else:
-        form_words = "annual report" if form == "10-K" else "quarterly report" if form == "10-Q" else "report"
+    form_words = "annual report" if form == "10-K" else "quarterly report" if form == "10-Q" else "report"
     before: dict[str, str] = {}
     after: dict[str, str] = {}
     plain_parts: list[str] = []
@@ -2824,9 +2072,7 @@ def _filed_names(text: str) -> list[str]:
 
 def page_terms(text: str, names: tuple[str, ...] = ()) -> str | None:
     """Banned words on a rendered page. The disclaimer and the framing line are allowed."""
-    from white_cliff.advice import advice_reason
     from white_cliff.disclaimer import DISCLAIMER
-    from white_cliff.lexicon import STRINGS
 
     without_code = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.I | re.S)
     without_code = re.sub(r"<script\b[^>]*>.*?</script>", " ", without_code, flags=re.I | re.S)
@@ -2838,17 +2084,8 @@ def page_terms(text: str, names: tuple[str, ...] = ()) -> str | None:
             filed.append(cleaned)
     for name in filed:
         visible = re.sub(re.escape(name) + r"(?:'s|’s)?", " ", visible, flags=re.I)
-    german_line = STRINGS["§1.DISCLAIMER"][1]
-    for allowed in (DISCLAIMER, FRAME, german_line, phrase("F.checks") if german() else ""):
-        if allowed:
-            visible = visible.replace(allowed, " ")
-    if german():
-        hit = german_hit(visible)
-        if hit:
-            return hit
-        advised = advice_reason(visible)
-        if advised:
-            return advised
+    for allowed in (DISCLAIMER, FRAME):
+        visible = visible.replace(allowed, " ")
     return banned_term(visible)
 
 

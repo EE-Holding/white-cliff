@@ -83,14 +83,6 @@ def load_identity(path: Path) -> Identity | None:
     return _checked(data.get("name", ""), data.get("email", ""))
 
 
-def load_language(path: Path) -> str:
-    """The saved language. English when the file has none."""
-    code = _read_json(path).get("language", "en")
-    if code not in {"en", "de"}:
-        return "en"
-    return code
-
-
 def _backup_private(path: Path) -> None:
     """Keep an unreadable identity file. The copy is owner-only and is never replaced."""
     backup = path.with_name(path.name + ".bak")
@@ -122,15 +114,6 @@ def _load_object(path: Path) -> dict:
         _backup_private(path)
         return {}
     return loaded
-
-
-def save_language(path: Path, code: str) -> None:
-    """Store the language beside the name and email. It is not sent anywhere."""
-    if code not in {"en", "de"}:
-        return
-    data = _load_object(path)
-    data["language"] = code
-    _write_private(path, json.dumps(data, indent=2) + "\n")
 
 
 def save_identity(path: Path, name: str, email: str) -> Identity | None:
