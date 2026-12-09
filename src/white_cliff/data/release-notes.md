@@ -2,7 +2,9 @@ This tool explains the numbers in a public company filing. It does not recommend
 
 # White Cliff
 
-{date}
+11 December 2026
+
+We have not yet tested the Mac downloads, or the Windows download on a real Windows computer, ourselves.
 
 ## Files
 
