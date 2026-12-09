@@ -67,7 +67,9 @@ jobs:
           cp -R "dist/White Cliff.app" "$stage/"
           cp docs/how-to-open.md "$stage/how-to-open.md"
           cp docs/how-to-*.png "$stage/"
+          python3 scripts/zip_sums.py write "$stage"
           ditto -c -k --keepParent "$stage" "$stage.zip"
+          python3 scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: Show the old certificate failure
         run: |
@@ -87,6 +89,11 @@ jobs:
           unset REQUESTS_CA_BUNDLE
           unset CURL_CA_BUNDLE
           python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
+      - name: Start and quit
+        timeout-minutes: 8
+        run: |
+          python3 scripts/smoke_quit.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_quit.py --open-app "dist/White Cliff.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,7 +128,9 @@ jobs:
           cp -R "dist/White Cliff.app" "$stage/"
           cp docs/how-to-open.md "$stage/how-to-open.md"
           cp docs/how-to-*.png "$stage/"
+          python3 scripts/zip_sums.py write "$stage"
           ditto -c -k --keepParent "$stage" "$stage.zip"
+          python3 scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: Show the old certificate failure
         run: |
@@ -141,6 +150,11 @@ jobs:
           unset REQUESTS_CA_BUNDLE
           unset CURL_CA_BUNDLE
           python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
+      - name: Start and quit
+        timeout-minutes: 8
+        run: |
+          python3 scripts/smoke_quit.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_quit.py --open-app "dist/White Cliff.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -174,9 +188,16 @@ jobs:
           Copy-Item "dist/White Cliff.exe" (Join-Path $stage "White Cliff.exe")
           Copy-Item "docs/how-to-open.md" (Join-Path $stage "how-to-open.md")
           Copy-Item "docs/how-to-*.png" $stage
+          python scripts/zip_sums.py write $stage
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path $stage -DestinationPath "WhiteCliff-Windows.zip"
+          python scripts/zip_sums.py check "WhiteCliff-Windows.zip"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           $hash = (Get-FileHash "WhiteCliff-Windows.zip" -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "SHA256SUMS" -Value "$hash  WhiteCliff-Windows.zip" -Encoding ascii
+      - name: Start and quit
+        timeout-minutes: 8
+        run: python scripts/smoke_quit.py "dist/White Cliff.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: WhiteCliff-Windows
