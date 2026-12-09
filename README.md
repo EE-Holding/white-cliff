@@ -12,7 +12,7 @@ Pick the file for the computer. A Mac with an Apple chip uses WhiteCliff-Mac-App
 
 The file is not signed. The computer shows a warning before it opens. Each step has one picture. A yellow box means the picture is a drawing, not a screenshot. The same steps are in [how to open the program](docs/how-to-open.md).
 
-SHA256SUMS.txt lists one long number for each file. Anyone can check that their download matches that number.
+SHA256SUMS.txt lists one long number for each file. Each zip also has its own SHA256SUMS.txt with one long number for each file in the folder. Anyone can check that their download matches those numbers.
 
 ### Mac
 
@@ -56,7 +56,7 @@ SHA256SUMS.txt lists one long number for each file. Anyone can check that their 
 
 4. The browser shows a page that runs only on this computer.
 
-![Screenshot from the Mac build: a page that runs only on this computer.](docs/how-to-app.png)
+![Screenshot taken on a Mac: the same page opens on Windows.](docs/how-to-app.png)
 
 white-cliff explains a public company filing in plain language. It reads the inline XBRL figures in a US EDGAR annual report or quarterly report and shows revenue, margins, cash flow, debt, and share count. Every figure points back to the filing. The tool does not recommend buying, selling, or holding any security.
 
