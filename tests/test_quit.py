@@ -394,3 +394,23 @@ def test_the_quit_words_are_english_only():
     for text in (QUIT, QUIT_DONE, QUIT_AGAIN):
         assert re.fullmatch(r"[A-Za-z .,']+", text), text
     assert QUIT == "Quit White Cliff"
+
+
+def test_the_windows_job_starts_the_program_the_way_explorer_does():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = workflow.split("package-windows", 1)[1]
+    assert 'scripts/smoke_quit.py --double-click "dist/White Cliff.exe"' in job
+    assert "--windowed" in job
+    driver = (ROOT / "scripts" / "smoke_quit.py").read_text(encoding="utf-8")
+    assert "os.startfile(str(binary), cwd=str(binary.parent))" in driver
+    assert "Quit stopped the program and freed the port" in driver
+
+
+def test_the_double_click_check_refuses_to_run_off_windows(monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("smoke_quit", ROOT / "scripts" / "smoke_quit.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    assert module.main(["--double-click", "White Cliff.exe"]) == 1

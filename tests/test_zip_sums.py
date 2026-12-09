@@ -126,6 +126,8 @@ def test_the_guide_says_what_the_list_inside_the_zip_is():
         text = path.read_text(encoding="utf-8")
         assert "SHA256SUMS.txt" in text
         assert "each file in the folder" in text
+        assert "separate file named SHA256SUMS.txt, next to the zips" in text
+        assert "Inside each zip" not in text
         windows = text.split("## Windows", 1)[1]
         assert "Screenshot from the Mac build" not in windows
 

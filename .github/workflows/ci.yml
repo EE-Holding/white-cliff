@@ -204,6 +204,9 @@ jobs:
       - name: Start and quit
         timeout-minutes: 8
         run: python scripts/smoke_quit.py "dist/White Cliff.exe"
+      - name: Start with a double-click and quit
+        timeout-minutes: 8
+        run: python scripts/smoke_quit.py --double-click "dist/White Cliff.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: WhiteCliff-Windows

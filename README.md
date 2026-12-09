@@ -12,7 +12,7 @@ Pick the file for the computer. A Mac with an Apple chip uses WhiteCliff-Mac-App
 
 The file is not signed. The computer shows a warning before it opens. Each step has one picture. A yellow box means the picture is a drawing, not a screenshot. The same steps are in [how to open the program](docs/how-to-open.md).
 
-SHA256SUMS.txt lists one long number for each file. Each zip also has its own SHA256SUMS.txt with one long number for each file in the folder. Anyone can check that their download matches those numbers.
+SHA256SUMS.txt is a separate download on the release page, next to the zips. It lists one long number for each zip. Each zip also holds its own SHA256SUMS.txt, which lists one long number for each file in the folder. Anyone can check that their download matches those numbers.
 
 ### Mac
 

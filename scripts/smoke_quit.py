@@ -2,6 +2,7 @@
 
     python scripts/smoke_quit.py BINARY
     python scripts/smoke_quit.py --open-app "dist/White Cliff.app"
+    python scripts/smoke_quit.py --double-click "dist/White Cliff.exe"
 
 With a binary: the app starts detached from any console, opens one browser
 tab, keeps the saved name and email across a restart, stops by itself
@@ -10,6 +11,10 @@ time the port is free afterwards.
 
 With --open-app (Mac): the app starts through `open`, the way Finder starts
 it on a double-click, and Quit stops it.
+
+With --double-click (Windows): the program starts through the shell, the way
+Explorer starts it on a double-click, from the folder it sits in. It opens one
+browser tab, and Quit stops it.
 
 Nothing here contacts sec.gov. The saved name and email are test values.
 """
@@ -249,10 +254,75 @@ def check_open_app(app: Path) -> None:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _windows_process_alive(pid: int) -> bool:
+    shown = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True
+    ).stdout
+    return re.search(rf"\b{pid}\b", shown) is not None
+
+
+def check_double_click(binary: Path) -> None:
+    if sys.platform != "win32":
+        raise Failed("--double-click runs on Windows only")
+    binary = binary.resolve()
+    if not _windows_gui(binary):
+        raise Failed("the Windows program is a console program")
+    work = Path(tempfile.mkdtemp(prefix="wc-click-"))
+    saved = dict(os.environ)
+    try:
+        home = work / "home"
+        home.mkdir()
+        browser, opened = _recorder(work)
+        url_file = work / "url.txt"
+        os.environ.update(_environment(home, url_file, browser))
+        started = time.monotonic()
+        os.startfile(str(binary), cwd=str(binary.parent))
+        port = 0
+        while time.monotonic() - started < 180:
+            if url_file.is_file():
+                url = url_file.read_text(encoding="utf-8").strip()
+                if url.startswith("http://127.0.0.1:"):
+                    port = int(url.rsplit(":", 1)[1].strip("/"))
+                    break
+            time.sleep(0.2)
+        else:
+            raise Failed("the program started by the shell did not show a page within 180s")
+        print(f"double-click: started in {time.monotonic() - started:.1f}s on port {port}", flush=True)
+        record = home / "AppData" / "Roaming" / "White Cliff" / "instance.port"
+        pid = int(record.read_text(encoding="ascii").split()[0])
+        status, page = _request(port, "GET", "/")
+        if status != 200 or "Quit White Cliff" not in page:
+            raise Failed("the page after a double-click has no Quit control")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not (opened.is_file() and opened.read_text(encoding="utf-8").split()):
+            time.sleep(0.2)
+        lines = opened.read_text(encoding="utf-8").split() if opened.is_file() else []
+        if len(lines) != 1:
+            raise Failed(f"expected one browser tab after a double-click, saw {len(lines)}")
+        print("double-click: one browser tab", flush=True)
+        status, page = _request(port, "POST", "/quit", {"token": _token(page)})
+        if status != 200 or "White Cliff is closed" not in page:
+            raise Failed("Quit did not show the closed page")
+        deadline = time.monotonic() + 10
+        while _windows_process_alive(pid):
+            if time.monotonic() > deadline:
+                raise Failed("the program was still running 10s after Quit")
+            time.sleep(0.2)
+        if not _port_closed(port):
+            raise Failed(f"port {port} still answers after Quit")
+        print("double-click: Quit stopped the program and freed the port", flush=True)
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main(argv: list[str]) -> int:
     try:
         if len(argv) == 2 and argv[0] == "--open-app":
             check_open_app(Path(argv[1]))
+        elif len(argv) == 2 and argv[0] == "--double-click":
+            check_double_click(Path(argv[1]))
         elif len(argv) == 1:
             check_binary(Path(argv[0]))
         else:

@@ -2,7 +2,7 @@ This tool explains the numbers in a public company filing. It does not recommend
 
 # How to open White Cliff
 
-White Cliff is open source. Anyone can read the program. Inside each zip, the file SHA256SUMS.txt lists one long number for each file in the folder. The download page has a SHA256SUMS.txt with one long number for each zip. Anyone can check that their files match those numbers.
+White Cliff is open source. Anyone can read the program. The download page has a separate file named SHA256SUMS.txt, next to the zips. It lists one long number for each zip. Each zip also holds its own SHA256SUMS.txt, which lists one long number for each file in the folder. Anyone can check that their files match those numbers.
 
 The first lookup is the first live one; the app was tested with saved filings.
 
