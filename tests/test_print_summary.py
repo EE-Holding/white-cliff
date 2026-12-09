@@ -118,8 +118,8 @@ def test_print_css_and_the_print_button_call_the_local_dialog():
     script = re.search(r"<script>(.*)</script>", page, re.S)
     assert script is not None
     body = script.group(1)
-    assert 'fetch("/stay"' in body
-    assert body.index("if (printing) return;") < body.index('fetch("/stay"')
+    assert 'fetch("/stay?tab="' in body
+    assert body.index("if (printing) return;") < body.index('fetch("/stay?tab="')
     assert "button.print { min-height: 64px;" in page
 
 

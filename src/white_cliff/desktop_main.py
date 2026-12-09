@@ -10,7 +10,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from white_cliff.desktop import Desktop, make_server, should_quit
+from white_cliff.desktop import Desktop, make_server
 from white_cliff.identity import app_data_dir
 
 
@@ -125,16 +125,70 @@ def probe_port(port: int) -> bool:
 
 
 def run_until_closed(server, desktop, *, sleep, clock) -> int:
-    started = clock()
+    """Serve until Quit, until the last tab has closed, or until nobody came."""
     try:
-        while not should_quit(started, desktop.last_seen, clock()):
-            sleep(0.5)
+        while not desktop.should_quit():
+            sleep(0.25)
     except KeyboardInterrupt:
         return 0
     finally:
         server.shutdown()
         server.server_close()
     return 0
+
+
+def quiet_streams() -> None:
+    """A program started by a double-click has no console. Give print a place to go."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name, None) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
+def open_browser(
+    url: str,
+    desktop,
+    *,
+    platform: str = sys.platform,
+    startfile=None,
+    fallback=None,
+    environ=None,
+    sleep=time.sleep,
+    clock=time.monotonic,
+    wait: float = 8,
+) -> None:
+    """Open the page in one browser tab.
+
+    On Windows the default browser is asked once. Some systems report a failure
+    after the tab has opened, so the standard opener is tried only when no page
+    was asked for within a few seconds.
+    """
+    environ = os.environ if environ is None else environ
+    fallback = fallback or webbrowser.open
+    if platform != "win32" or environ.get("BROWSER"):
+        fallback(url)
+        return
+    startfile = startfile or getattr(os, "startfile")
+    try:
+        startfile(url)
+        return
+    except OSError:
+        pass
+    deadline = clock() + wait
+    while clock() < deadline:
+        if desktop.seen_any():
+            return
+        sleep(0.25)
+    if not desktop.seen_any():
+        fallback(url)
+
+
+def _forget(slot: "Instance") -> None:
+    record = read_instance(slot.directory)
+    if record is not None and record[0] == os.getpid():
+        try:
+            (slot.directory / "instance.port").unlink()
+        except OSError:
+            pass
 
 
 def _note(url: str) -> None:
@@ -149,6 +203,7 @@ def _note(url: str) -> None:
 
 
 def main() -> int:
+    quiet_streams()
     slot = Instance(app_data_dir())
     owner, running = slot.start_or_url(probe_port)
     if running:
@@ -166,12 +221,14 @@ def main() -> int:
     try:
         address = f"http://127.0.0.1:{port}/"
         _note(address)
-        webbrowser.open(address)
+        threading.Thread(target=open_browser, args=(address, desktop), daemon=True).start()
         return run_until_closed(server, desktop, sleep=time.sleep, clock=time.monotonic)
     except KeyboardInterrupt:
         server.shutdown()
         server.server_close()
         return 0
+    finally:
+        _forget(slot)
 
 
 if __name__ == "__main__":

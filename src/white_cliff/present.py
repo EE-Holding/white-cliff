@@ -17,6 +17,9 @@ from white_cliff.desktop_copy import (
     FILING_LIST,
     FINDING,
     LOOKING,
+    QUIT,
+    QUIT_AGAIN,
+    QUIT_DONE,
     READING,
     READING_PRIOR,
     SEC_WHY,
@@ -185,6 +188,7 @@ def _shell(
     token: str = "",
     search: str = "",
     names: tuple[str, ...] = (),
+    live: bool = True,
 ) -> str:
     closed = html.escape(shown_copy(CLOSED), quote=True)
     looking = html.escape(shown_copy(LOOKING), quote=True)
@@ -208,7 +212,8 @@ def _shell(
         f"{disclaimer}"
         f'<div class="top"><p class="app">{html.escape(ui("app_name"))}</p>'
         f"{search}"
-        f"{_language_control(token)}</div>\n"
+        f"{_language_control(token)}"
+        f"{_quit_control(token) if live else ''}</div>\n"
         "<style>\n"
         ":root { --bg: #ffffff; --ink: #1d1d1f; --ink-2: #3a3a3c; --ink-3: #555559; "
         "--accent: #0a4b8f; --line: #86868b; --hairline: #e6e6e8; --panel: #f5f5f7; "
@@ -237,6 +242,12 @@ def _shell(
         ".lang { display: flex; align-items: stretch; background: #e3e3e8; "
         "border-radius: 12px; padding: 3px; }\n"
         ".lang form { margin: 0; }\n"
+        "form.quit { margin: 0 0 0 auto; }\n"
+        "form.quit button { margin: 0; min-height: 44px; padding: 8px 16px; font-size: 18px; "
+        "line-height: 24px; font-weight: 500; background: transparent; color: var(--ink-2); "
+        "border: 1px solid var(--line); border-radius: 12px; }\n"
+        "form.quit button:hover { background: #ebebef; }\n"
+        "body.result form.quit { order: 1; }\n"
         ".lang button { margin: 0; min-height: 44px; min-width: 104px; "
         "padding: 0 12px; border: 0; border-radius: 10px; background: transparent; "
         "color: var(--ink); font-size: 18px; line-height: 27px; font-weight: 600; "
@@ -541,6 +552,8 @@ def _shell(
         "}\n"
         "</style>\n"
         f"{_print_sheet(inner, disclaimer) if result else _column(inner)}"
+    )
+    script = (
         "<script>\n"
         "(function () {\n"
         "  window.addEventListener(\"load\", function () {\n"
@@ -690,12 +703,25 @@ def _shell(
         "  var printing = false;\n"
         '  window.addEventListener("beforeprint", function () { printing = true; });\n'
         '  window.addEventListener("afterprint", function () { printing = false; });\n'
-        "  setInterval(function () {\n"
+        '  var tab = "";\n'
+        '  try { tab = sessionStorage.getItem("white-cliff-tab") || ""; } catch (error) {}\n'
+        "  if (!tab) {\n"
+        "    tab = Math.random().toString(36).slice(2) + Date.now().toString(36);\n"
+        '    try { sessionStorage.setItem("white-cliff-tab", tab); } catch (error) {}\n'
+        "  }\n"
+        "  function stay() {\n"
         "    if (printing) return;\n"
-        '    fetch("/stay", {cache: "no-store", credentials: "same-origin"}).catch(function () {\n'
-        "      say(closed);\n"
-        "    });\n"
-        "  }, 2000);\n"
+        '    fetch("/stay?tab=" + encodeURIComponent(tab), {cache: "no-store", credentials: "same-origin"})\n'
+        "      .catch(function () { say(closed); });\n"
+        "  }\n"
+        "  stay();\n"
+        "  setInterval(stay, 2000);\n"
+        '  window.addEventListener("pagehide", function (event) {\n'
+        "    if (event.persisted || !navigator.sendBeacon) return;\n"
+        "    var input = document.querySelector('input[name=\"token\"]');\n"
+        "    if (!input || !input.value) return;\n"
+        '    navigator.sendBeacon("/bye", new URLSearchParams({token: input.value, tab: tab}));\n'
+        "  });\n"
         "  function reveal(id) {\n"
         "    var note = id ? document.getElementById(id) : null;\n"
         '    var folded = note ? note.closest("details.how") : null;\n'
@@ -723,9 +749,8 @@ def _shell(
         "  });\n"
         "})();\n"
         "</script>\n"
-        "</body>\n"
-        "</html>\n"
     )
+    page += (script if live else "") + "</body>\n</html>\n"
     from white_cliff.wording import page_terms
 
     page = _blank_sec(page)
@@ -750,6 +775,27 @@ def _blank_sec(page: str) -> str:
         return tag[:-1] + ' target="_blank" rel="noopener">'
 
     return re.sub(r'<a\b[^>]*\bhref="([^"]*)"[^>]*>', repl, page)
+
+
+def _quit_control(token: str) -> str:
+    """A quiet button that stops the app on this computer."""
+    if not token:
+        return ""
+    return (
+        '<form class="quit" method="post" action="/quit">\n'
+        + _hidden(token)
+        + f'<button type="submit">{html.escape(shown_copy(QUIT))}</button>\n'
+        + "</form>\n"
+    )
+
+
+def closed_page() -> str:
+    """What the tab shows after Quit. Nothing on it talks to the app again."""
+    return _shell(
+        f'<p class="notice">{html.escape(shown_copy(QUIT_DONE))}</p>\n'
+        f"<p>{html.escape(shown_copy(QUIT_AGAIN))}</p>\n",
+        live=False,
+    )
 
 
 def _change_link() -> str:
@@ -1423,7 +1469,10 @@ def _print_button() -> str:
 
 def _report_link() -> str:
     href = html.escape(ISSUE_URL, quote=True)
-    return f'<p class="change"><a href="{href}">{html.escape(ui("report_error"))}</a></p>\n'
+    return (
+        f'<p class="change"><a href="{href}" target="_blank" rel="noopener">'
+        f'{html.escape(ui("report_error"))}</a></p>\n'
+    )
 
 
 def _company_name(

@@ -63,6 +63,7 @@ from white_cliff.identity import (
 from white_cliff.pipeline import explain_filing, load_directory
 from white_cliff.present import (
     choices_page,
+    closed_page,
     edit_page,
     error_page,
     first_run_page,
@@ -98,17 +99,65 @@ class Page:
     content_type: str = "text/html; charset=utf-8"
 
 
-def should_quit(
-    started: float,
-    last_seen: float | None,
-    now: float,
-    *,
-    startup: float = 120,
-    idle: float = 30 * 60,
-) -> bool:
-    if last_seen is None:
-        return now - started >= startup
-    return now - last_seen >= idle
+class Presence:
+    """Which browser tabs still show the page, and whether the app may stop.
+
+    Each tab asks for /stay every two seconds and says goodbye when it closes.
+    A browser slows timers in hidden tabs to about one a minute, so a tab
+    counts as open until it has been silent for tab_open seconds.
+    """
+
+    def __init__(
+        self,
+        clock,
+        *,
+        startup: float = 120,
+        idle: float = 10 * 60,
+        grace: float = 15,
+        tab_open: float = 150,
+    ) -> None:
+        self.clock = clock
+        self.started = clock()
+        self.startup = startup
+        self.idle = idle
+        self.grace = grace
+        self.tab_open = tab_open
+        self.last_seen: float | None = None
+        self.tabs: dict[str, float] = {}
+        self.left_at: float | None = None
+        self.quit_asked = False
+
+    def touch(self) -> None:
+        self.last_seen = self.clock()
+
+    def seen(self, tab: str = "") -> None:
+        now = self.clock()
+        self.last_seen = now
+        if tab:
+            self.tabs[tab[:64]] = now
+            self.left_at = None
+
+    def left(self, tab: str) -> None:
+        now = self.clock()
+        self.tabs.pop(tab[:64], None)
+        self.left_at = now
+
+    def ask_quit(self) -> None:
+        self.quit_asked = True
+
+    def seen_any(self) -> bool:
+        return self.last_seen is not None
+
+    def should_quit(self) -> bool:
+        if self.quit_asked:
+            return True
+        now = self.clock()
+        if self.last_seen is None:
+            return now - self.started >= self.startup
+        if self.left_at is not None and now - self.left_at >= self.grace:
+            if not any(now - seen < self.tab_open for seen in self.tabs.values()):
+                return True
+        return now - self.last_seen >= self.idle
 
 
 def loopback_host(value: str) -> bool:
@@ -154,7 +203,7 @@ class Desktop:
         self.transport = transport
         self.sleep = sleep
         self.clock = clock
-        self.last_seen: float | None = None
+        self.presence = Presence(clock)
         self.token = secrets.token_urlsafe(32)
         self.limiter = RateLimiter(sleep=sleep, clock=clock)
         self.step = ""
@@ -168,8 +217,14 @@ class Desktop:
     def create(cls, transport=None, sleep=time.sleep, clock=time.monotonic):
         return cls(app_data_dir() / "identity.json", cache_dir(), transport, sleep, clock)
 
+    def should_quit(self) -> bool:
+        return self.presence.should_quit()
+
+    def seen_any(self) -> bool:
+        return self.presence.seen_any()
+
     def handle(self, method: str, path: str, form: dict[str, str]) -> Page:
-        self.last_seen = self.clock()
+        self.presence.touch()
         path = path.split("?", 1)[0] or "/"
         language_token = set_language(load_language(self.identity_file))
         try:
@@ -190,7 +245,14 @@ class Desktop:
             finally:
                 focus_language.reset(marker)
         if path == "/stay":
+            self.presence.seen(form.get("tab", ""))
             return Page(204, "")
+        if method == "POST" and path == "/bye":
+            self.presence.left(form.get("tab", ""))
+            return Page(204, "")
+        if method == "POST" and path == "/quit":
+            self.presence.ask_quit()
+            return Page(200, closed_page())
         if method == "GET" and path == "/progress":
             payload = json.dumps({"step": self.step_n})
             return Page(200, payload, content_type="application/json; charset=utf-8")
@@ -572,6 +634,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         raw = self.rfile.read(length) if length else b""
         form = _form_fields(raw, self.headers.get("Content-Type", ""))
+        if method == "GET" and path == "/stay":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            form = {"tab": (query.get("tab") or [""])[0]}
         if method == "GET" and path == "/progress":
             if not self._request_allowed(self._presented_token(form)):
                 self._send(403, error_page(REFUSED, token=self.desktop.token).encode("utf-8"))

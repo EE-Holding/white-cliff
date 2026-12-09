@@ -33,6 +33,9 @@ FILING_LIST = "Getting the filing list"
 READING = "Reading the filing"
 READING_PRIOR = "Reading the filing and the earlier quarter"
 CLOSED = "White Cliff has closed. Open it again to keep going."
+QUIT = "Quit White Cliff"
+QUIT_DONE = "White Cliff is closed. You can close this tab."
+QUIT_AGAIN = "To use it again, open White Cliff the same way as before."
 
 __all__ = [
     "BUSY",
@@ -53,6 +56,9 @@ __all__ = [
     "SEC_CERT",
     "SEC_REFUSED",
     "ONLY_SEC",
+    "QUIT",
+    "QUIT_AGAIN",
+    "QUIT_DONE",
     "REFUSED",
     "SEC_ODD",
     "SEC_WHY",

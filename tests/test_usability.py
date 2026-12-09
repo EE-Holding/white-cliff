@@ -45,6 +45,9 @@ def test_sec_links_open_beside_the_page_and_back_reloads_the_result(monkeypatch,
     assert "$478,834 million" in shown.body
     for tag in _ANCHOR.findall(shown.body):
         if "sec.gov" not in tag:
+            if "github.com/EE-Holding/white-cliff/issues" in tag:
+                assert 'target="_blank"' in tag and 'rel="noopener"' in tag
+                continue
             assert "target=" not in tag
             continue
         assert 'target="_blank"' in tag

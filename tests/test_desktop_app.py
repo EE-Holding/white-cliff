@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from white_cliff.advice import advice_reason
-from white_cliff.desktop import Desktop, loopback_host, make_server, should_quit
+from white_cliff.desktop import Desktop, Presence, loopback_host, make_server
 from white_cliff.desktop_copy import (
     BUSY,
     CANNOT_EXPLAIN,
@@ -293,10 +293,17 @@ def test_server_binds_loopback_and_quits_when_idle():
     assert loopback_host("127.0.0.1:9")
     assert loopback_host("localhost")
     assert not loopback_host("example.com")
-    assert should_quit(0, None, 119) is False
-    assert should_quit(0, None, 120) is True
-    assert should_quit(0, 0, (30 * 60) - 1) is False
-    assert should_quit(0, 0, 30 * 60) is True
+    clock = {"now": 0.0}
+    presence = Presence(lambda: clock["now"])
+    clock["now"] = 119
+    assert presence.should_quit() is False
+    clock["now"] = 120
+    assert presence.should_quit() is True
+    presence.seen("tab")
+    clock["now"] = 120 + (10 * 60) - 1
+    assert presence.should_quit() is False
+    clock["now"] = 120 + 10 * 60
+    assert presence.should_quit() is True
 
 
 def test_desktop_source_contacts_only_sec_hosts():
@@ -611,7 +618,7 @@ def test_ctrl_c_exits_without_a_traceback():
         def server_close(self):
             self.shut = True
 
-    desktop = type("Desktop", (), {"last_seen": None})()
+    desktop = type("Desktop", (), {"should_quit": lambda self: False})()
     server = _Server()
 
     def sleep(_seconds):
