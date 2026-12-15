@@ -44,6 +44,7 @@ jobs:
         run: python -m pip install playwright psutil pillow
       - name: Download, open and explain twice
         shell: bash
+        timeout-minutes: 25  # the script ends itself after 20 min; this keeps the artifact upload below inside the 30-min job limit
         run: python scripts/real_machine_run.py "$RELEASE_TAG" "$ASSET" out
       - uses: actions/upload-artifact@v4
         if: always()
