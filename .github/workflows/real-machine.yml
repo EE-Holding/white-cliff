@@ -1,0 +1,53 @@
+name: real-machine
+
+# Runs the downloaded release on real GitHub-hosted Macs and Windows the way a person would.
+# Manual start only (Actions tab > real-machine > Run workflow). Builds nothing, publishes nothing.
+on:
+  push:
+    branches: [real-machine-run]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to download
+        required: true
+        default: v0.1.0
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            asset: WhiteCliff-Mac-Apple-silicon.zip
+          - os: macos-15-intel
+            asset: WhiteCliff-Mac-Intel.zip
+          - os: windows-latest
+            asset: WhiteCliff-Windows.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      WC_TEST_NAME: ${{ vars.WC_TEST_NAME }}
+      WC_TEST_EMAIL: ${{ vars.WC_TEST_EMAIL }}
+      RELEASE_TAG: ${{ inputs.tag || 'v0.1.0' }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tools for the run (not for the app)
+        run: python -m pip install playwright psutil pillow
+      - name: Download, open and explain twice
+        shell: bash
+        run: python scripts/real_machine_run.py "$RELEASE_TAG" "$ASSET" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-machine-${{ matrix.os }}
+          path: out/
+          retention-days: 30
