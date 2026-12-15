@@ -43,6 +43,8 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert silicon.index("scripts/time_finder_open.py") < silicon.index("scripts/smoke_mac.py")
     assert intel.index("scripts/time_finder_open.py") < intel.index("scripts/smoke_mac.py")
     assert "target-architecture universal2" in silicon
+    assert "--onefile" not in silicon
+    assert "releases/download/v0.1.0" in opener
     assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon
     assert "python -m PyInstaller" not in intel
     assert 'pyinstaller==6.22.3' in intel
