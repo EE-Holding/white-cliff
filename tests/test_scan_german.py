@@ -53,3 +53,30 @@ def test_the_main_program_must_be_readable(tmp_path):
     with zipfile.ZipFile(archive, "w") as handle:
         handle.writestr("a.md", "plain")
     assert archive.is_file()
+
+
+def test_a_mac_launcher_is_read_as_text_when_the_program_beside_it_opens(tmp_path, monkeypatch):
+    scanner = _scanner()
+    folder = tmp_path / "White Cliff.app" / "Contents" / "MacOS"
+    folder.mkdir(parents=True)
+    launcher = folder / "White Cliff"
+    binary = folder / "white-cliff-bin"
+    launcher.write_bytes(b"\xca\xfe\xba\xbe" + b"open the page")
+    binary.write_bytes(b"\xcf\xfa\xed\xfe" + b"program")
+
+    def fake_scan(path, label, report, third):
+        if path.name == "white-cliff-bin":
+            return 3, 2
+        return 0, 0
+
+    monkeypatch.setattr(scanner, "_scan_program", fake_scan)
+    report, _third, _files = scanner.scan(tmp_path)
+    assert report == []
+    launcher.write_bytes(b"Der Wert stieg")
+    report, _third, _files = scanner.scan(tmp_path)
+    assert any(where.endswith("White Cliff") for where, _found in report)
+    assert all("could not be opened" not in found[0] for _where, found in report)
+    binary.unlink()
+    launcher.write_bytes(b"open the page")
+    report, _third, _files = scanner.scan(tmp_path)
+    assert any("could not be opened" in found[0] for _where, found in report)

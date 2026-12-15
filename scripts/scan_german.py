@@ -125,10 +125,20 @@ def _scan_program(path: Path, label: str, report: list, third: list) -> tuple[in
     return scanned, own
 
 
+_PRINTABLE = re.compile(rb"[\t\n\r\x20-\x7e]{4,}")
+
+
+def _program_text(data: bytes) -> str:
+    """Readable text in a program that is not the packaged archive."""
+    return "\n".join(piece.decode("ascii") for piece in _PRINTABLE.findall(data))
+
+
 def scan(root: Path) -> tuple[list, list, int]:
     report: list = []
     third: list = []
     files = 0
+    own_by_rel: dict[str, int] = {}
+    launchers: list[tuple[str, Path]] = []
     for path in sorted(p for p in root.rglob("*") if p.is_file()):
         rel = path.relative_to(root).as_posix()
         suffix = path.suffix.lower()
@@ -141,8 +151,16 @@ def scan(root: Path) -> tuple[list, list, int]:
         if executable or path.name == "White Cliff":
             scanned, own = _scan_program(path, rel, report, third)
             files += 1 + scanned
+            own_by_rel[rel] = own
             if path.name in {"White Cliff", "White Cliff.exe"} and own == 0:
-                report.append((rel, ["the program could not be opened, so its code was not scanned"]))
+                launchers.append((rel, path))
+                _scan_text(rel, _program_text(path.read_bytes()), report, third)
+    for rel, path in launchers:
+        sibling = path.with_name("white-cliff-bin")
+        sibling_rel = sibling.relative_to(root).as_posix()
+        if own_by_rel.get(sibling_rel, 0) > 0:
+            continue
+        report.append((rel, ["the program could not be opened, so its code was not scanned"]))
     return report, third, files
 
 
