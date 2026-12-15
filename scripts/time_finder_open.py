@@ -58,7 +58,9 @@ def _matching(token: str, *, token_only: bool) -> list[tuple[str, str]]:
         if len(parts) < 3 or not parts[0].isdigit():
             continue
         command = parts[2]
-        if "/bin/open" in command or command.startswith("open "):
+        if int(parts[0]) in {os.getpid(), os.getppid()}:
+            continue
+        if "time_finder_open.py" in command or "/bin/open" in command or command.startswith("open "):
             continue
         if token in command or (not token_only and "White Cliff" in command):
             found.append((parts[0], parts[1]))
