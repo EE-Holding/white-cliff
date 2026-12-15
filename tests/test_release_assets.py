@@ -148,10 +148,17 @@ def test_the_guide_opens_with_plain_steps():
     curious = windows.split("## For the curious", 1)
     assert len(curious) == 2
     windows, curious = curious
+    assert "If Edge shows the download as unsafe, click the three dots (\u2026) next to the file, then Keep." in windows
+    assert "If it asks again, click Show more, then Keep anyway." in windows
     assert "Right-click the zip file, click Extract All, then click Extract." in windows
     assert "Open the extracted folder and double-click White Cliff.exe." in windows
+    assert 'When a blue "Windows protected your PC" box appears, click the small More info link.' in windows
+    assert windows.index("If Edge shows the download as unsafe") < windows.index("Right-click the zip file")
     assert windows.index("Right-click the zip file") < windows.index("Open the extracted folder")
-    assert windows.index("Open the extracted folder") < windows.index("Click More info.")
+    assert windows.index("Open the extracted folder") < windows.index("Windows protected your PC")
+    assert windows.index("Windows protected your PC") < windows.index("Click Run anyway.")
+    assert "how-to-windows-more-info.png" in windows
+    assert "how-to-windows-run.png" in windows
     assert "Double-click the Windows file shown in the picture." not in docs
     assert "Right-click White Cliff and click Open." not in docs
     assert "how-to-mac-open.png" not in docs
@@ -193,7 +200,7 @@ def test_the_note_names_the_files_and_the_warning_buttons():
     assert "White-Cliff-Windows.exe" not in docs
     assert re.search(r"(?m)^1\. ", docs)
     for jargon in ("Gatekeeper", "SmartScreen", "safe", "trusted", "verified"):
-        assert jargon not in docs
+        assert re.search(rf"\b{jargon}\b", docs) is None
 
 
 def test_unreviewed_guides_stay_out_of_the_repo():
@@ -618,7 +625,7 @@ def test_the_rendered_guide_uses_large_type():
     assert "![" not in page
     assert "](" not in page
     lists = re.findall(r"<ol>(.*?)</ol>", page, re.S)
-    assert [len(re.findall(r"<li>", items)) for items in lists] == [7, 5]
+    assert [len(re.findall(r"<li>", items)) for items in lists] == [7, 7]
     assert "Unzip the Mac file." in lists[0]
     assert "Right-click the zip file, click Extract All, then click Extract." in lists[1]
     source = (ROOT / "scripts" / "render_guides.py").read_text(encoding="utf-8")

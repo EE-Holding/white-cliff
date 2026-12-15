@@ -38,19 +38,23 @@ The file is not signed. The computer shows a warning before it opens. Some steps
 
 ### Windows
 
-1. Right-click the zip file, click Extract All, then click Extract.
+1. If Edge shows the download as unsafe, click the three dots (…) next to the file, then Keep.
 
-2. Open the extracted folder and double-click White Cliff.exe.
+2. If it asks again, click Show more, then Keep anyway.
 
-3. Click More info.
+3. Right-click the zip file, click Extract All, then click Extract.
+
+4. Open the extracted folder and double-click White Cliff.exe.
+
+5. When a blue "Windows protected your PC" box appears, click the small More info link.
 
 ![Drawing, not a screenshot: the Windows message, with More info marked.](docs/how-to-windows-more-info.png)
 
-4. Click Run anyway.
+6. Click Run anyway.
 
 ![Drawing, not a screenshot: the Windows message, with Run anyway marked.](docs/how-to-windows-run.png)
 
-5. The browser shows a page that runs only on this computer.
+7. The browser shows a page that runs only on this computer.
 
 ![Screenshot taken on a Mac: the same page opens on Windows.](docs/how-to-app.png)
 
