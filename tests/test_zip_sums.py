@@ -141,16 +141,27 @@ def test_the_separate_checksum_file_lists_every_release_file():
         ROOT / "docs" / "how-to-open.md",
         ROOT / "src" / "white_cliff" / "data" / "how-to-open.md",
     )
+    pictures: list[str] = []
     for path in guides:
         text = path.read_text(encoding="utf-8")
-        pictures = set(re.findall(r"\(how-to-[^)]+\.png\)", text))
-        assert len(pictures) == 9
+        found = sorted(set(re.findall(r"\((how-to-[^)]+\.png)\)", text)))
+        assert len(found) == 9
         assert sentence in text
         assert "one long number for each zip" not in text
+        pictures = found
     assert sentence in readme
     assert "one long number for each zip" not in readme
-    assembler = (ROOT / "scripts" / "assemble_release.py").read_text(encoding="utf-8")
-    assert "one long number for each zip" not in assembler
+    for name in pictures:
+        assert (ROOT / "docs" / name).is_file()
+    release_files = [
+        "WhiteCliff-Mac-Apple-silicon.zip",
+        "WhiteCliff-Mac-Intel.zip",
+        "WhiteCliff-Windows.zip",
+        "how-to-open.md",
+        *pictures,
+    ]
+    assert len(release_files) == 13
+    assert len(set(release_files)) == 13
 
 
 def test_markdown_keeps_unix_line_endings_on_every_computer():

@@ -697,16 +697,22 @@ def test_pages_do_not_scroll_sideways(tmp_path):
                     "mobile": False,
                 }
                 page.call("Emulation.setDeviceMetricsOverride", metrics)
-                page.call("Page.navigate", {"url": html_path.as_uri()})
+                target = html_path.as_uri()
+                page.call("Page.navigate", {"url": target})
                 deadline = time.monotonic() + 10
+                loaded = False
                 while time.monotonic() < deadline:
-                    ready = _eval(
-                        page,
-                        "document.readyState === 'complete' && document.body !== null",
-                    )
-                    if ready:
-                        break
+                    href = _eval(page, "location.href")
+                    ready = _eval(page, "document.readyState === 'complete' && document.body !== null")
+                    if href == target and ready:
+                        if name != "result" or _eval(
+                            page, "document.body.innerText.includes('14,532,259')"
+                        ):
+                            loaded = True
+                            break
                     time.sleep(0.05)
+                if not loaded:
+                    raise AssertionError(f"{name} did not load at {width}px")
                 page.call("Emulation.setDeviceMetricsOverride", metrics)
                 box = _eval(
                     page,
