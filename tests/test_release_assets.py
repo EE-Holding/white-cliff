@@ -58,7 +58,7 @@ def test_the_five_jobs_publish_plain_names_and_checksums():
     ]
     for name in ASSETS:
         assert name in text
-    assert text.count('pyinstaller==6.22.3') == 2
+    assert text.count('pyinstaller==6.22.3') == 3
     assert text.count("retention-days: 90") == 2
     assert "target-architecture universal2" in text
     assert "WhiteCliff-Mac-Apple-silicon.zip" not in text

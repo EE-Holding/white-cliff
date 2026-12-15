@@ -38,7 +38,8 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert silicon.index("PyInstaller") < silicon.index("scripts/smoke_mac.py")
     assert "target-architecture universal2" in silicon
     assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon
-    assert "PyInstaller" not in intel
+    assert "python -m PyInstaller" not in intel
+    assert 'pyinstaller==6.22.3' in intel
     assert "scripts/check_universal.py" in intel
     assert (
         'python3 scripts/smoke_mac.py "extracted/White Cliff.app/Contents/MacOS/White Cliff"'
