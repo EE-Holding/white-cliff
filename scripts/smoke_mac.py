@@ -3117,6 +3117,8 @@ def _start(binary: str, home: Path | None = None) -> tuple[subprocess.Popen, str
     env["no_proxy"] = "127.0.0.1,localhost"
     log = open(home / "app.log", "wb")
     port_file = home / "Library" / "Application Support" / "White Cliff" / "instance.port"
+    started = time.perf_counter()
+    announced = False
     proc = subprocess.Popen(
         [binary],
         env=env,
@@ -3126,21 +3128,31 @@ def _start(binary: str, home: Path | None = None) -> tuple[subprocess.Popen, str
         start_new_session=True,
     )
     deadline = time.time() + 120
+
+    def _ready(url: str):
+        elapsed = time.perf_counter() - started
+        print(f"app {url} after {elapsed:.1f}s", flush=True)
+        timing = Path(str(url_file) + ".timing")
+        if timing.is_file():
+            print(timing.read_text(encoding="utf-8").strip(), flush=True)
+        return proc, url, log
+
     while time.time() < deadline:
         if url_file.is_file():
             url = url_file.read_text(encoding="utf-8").strip()
             if url.startswith("http://127.0.0.1:"):
-                print(f"app {url}", flush=True)
-                return proc, url, log
+                return _ready(url)
+            if not announced:
+                elapsed = time.perf_counter() - started
+                print(f"starting page after {elapsed:.1f}s", flush=True)
+                announced = True
         if port_file.is_file():
             try:
                 port = int(port_file.read_text(encoding="ascii").split()[1])
             except (OSError, ValueError, IndexError):
                 port = 0
             if 0 < port <= 65535:
-                url = f"http://127.0.0.1:{port}/"
-                print(f"app {url}", flush=True)
-                return proc, url, log
+                return _ready(f"http://127.0.0.1:{port}/")
         if proc.poll() is not None:
             log.flush()
             detail = (home / "app.log").read_text(encoding="utf-8", errors="replace")[:800]

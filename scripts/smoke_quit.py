@@ -197,10 +197,11 @@ def check_binary(binary: Path) -> None:
             raise Failed("Quit did not show the closed page")
         _wait_exit(proc, port, 10, "Quit")
 
-        lines = opened.read_text(encoding="utf-8").split() if opened.is_file() else []
-        if len(lines) != 2:
-            raise Failed(f"expected one browser tab per start (2), saw {len(lines)}")
-        print("one browser tab per start", flush=True)
+        text = opened.read_text(encoding="utf-8") if opened.is_file() else ""
+        http_lines = [line for line in text.splitlines() if line.startswith("http://127.0.0.1:")]
+        if len(http_lines) != 2:
+            raise Failed(f"expected one app page per start (2), saw {len(http_lines)}")
+        print("one app page per start", flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

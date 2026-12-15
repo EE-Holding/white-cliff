@@ -32,6 +32,9 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert "--keepParent" not in silicon
     assert "ditto -c -k" in silicon
     assert "ditto -x -k" in intel
+    assert silicon.index("PyInstaller") < silicon.index("scripts/mac_starting_page.py")
+    assert silicon.index("scripts/mac_starting_page.py") < silicon.index("scripts/check_universal.py")
+    assert silicon.index("scripts/mac_starting_page.py") < silicon.index("scripts/pack_download.py")
     assert silicon.index("PyInstaller") < silicon.index("scripts/smoke_mac.py")
     assert "target-architecture universal2" in silicon
     assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon
@@ -45,6 +48,8 @@ def test_both_mac_jobs_smoke_the_built_binary():
         assert "if: always()" in job
         assert "smoke-*.png" in job
     driver = (ROOT / "scripts" / "smoke_mac.py").read_text(encoding="utf-8")
+    assert "starting page after" in driver
+    assert ".timing" in driver
     assert 'env["BROWSER"]' in driver
     assert 'env["HOME"]' in driver
     assert "Input.dispatchMouseEvent" in driver
