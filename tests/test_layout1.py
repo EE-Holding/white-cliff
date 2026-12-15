@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from white_cliff.pipeline import explain_filing, load_directory
-from white_cliff.present import result_page, search_page
+from white_cliff.present import closed_page, first_run_page, result_page, search_page
 
 PINNED = Path(__file__).resolve().parents[1] / "pinned" / "filings"
 NVIDIA = "0001045810-26-000075"
@@ -651,6 +651,118 @@ def test_the_share_count_fits_at_360px(tmp_path):
     assert "24,190 million shares" in box["text"]
     assert box["scroll"] <= box["client"] + 1
     assert box["right"] <= box["viewport"] + 1
+
+
+def test_pages_do_not_scroll_sideways(tmp_path):
+    """A phone width keeps the whole page on screen, and a share count stays in one piece."""
+    from tests.test_desktop_app import _chrome_binary, _chrome_page, _eval
+
+    binary = _chrome_binary()
+    if binary is None:
+        pytest.skip("chrome is not installed")
+    apple = load_directory(PINNED / "0000320193-26-000026")
+    pages = {
+        "first-run": first_run_page(token="t"),
+        "search": search_page("t"),
+        "result": result_page(
+            explain_filing(apple),
+            form=apple.form,
+            period=apple.period_end or "",
+            filed="2026-01-01",
+            url=apple.url,
+            company=apple.filer,
+            focus=apple.focus,
+            fiscal_year_end=apple.fiscal_year_end,
+            token="t",
+        ),
+        "closed": closed_page(),
+    }
+    widths = (320, 360, 390, 414, 480, 1280)
+    # Taller than every page, so a vertical scrollbar cannot shrink the width.
+    height = 60000
+    chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
+    problems = []
+    figure = {}
+    try:
+        page.call("Page.enable")
+        page.call("Runtime.enable")
+        for name, html_text in pages.items():
+            html_path = tmp_path / f"{name}.html"
+            html_path.write_text(html_text, encoding="utf-8")
+            for width in widths:
+                metrics = {
+                    "width": width,
+                    "height": height,
+                    "deviceScaleFactor": 1,
+                    "mobile": False,
+                }
+                page.call("Emulation.setDeviceMetricsOverride", metrics)
+                page.call("Page.navigate", {"url": html_path.as_uri()})
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    ready = _eval(
+                        page,
+                        "document.readyState === 'complete' && document.body !== null",
+                    )
+                    if ready:
+                        break
+                    time.sleep(0.05)
+                page.call("Emulation.setDeviceMetricsOverride", metrics)
+                box = _eval(
+                    page,
+                    """(() => {
+                      const root = document.documentElement;
+                      const link = [...document.querySelectorAll('.big a.figure')]
+                        .find((item) => item.textContent.indexOf('14,532,259') === 0);
+                      let share = null;
+                      if (link) {
+                        const text = link.textContent;
+                        const number = text.split(' ')[0];
+                        const range = document.createRange();
+                        range.setStart(link.firstChild, 0);
+                        range.setEnd(link.firstChild, number.length);
+                        const numberTops = [...range.getClientRects()].map((item) => Math.round(item.top));
+                        const lineTops = [...link.getClientRects()].map((item) => Math.round(item.top));
+                        const style = getComputedStyle(link);
+                        share = {
+                          text,
+                          number,
+                          fontSize: style.fontSize,
+                          whiteSpace: style.whiteSpace,
+                          numberLines: new Set(numberTops).size,
+                          lines: new Set(lineTops).size
+                        };
+                      }
+                      return {
+                        inner: window.innerWidth,
+                        scroll: root.scrollWidth,
+                        share
+                      };
+                    })()""",
+                )
+                if box["scroll"] != box["inner"] or box["inner"] != width:
+                    problems.append(f"{name} {width}: scroll {box['scroll']} viewport {box['inner']}")
+                if name == "result":
+                    figure[width] = box["share"]
+    finally:
+        page.close()
+        chrome.kill()
+        chrome.wait(timeout=5)
+        if not stderr_file.closed:
+            stderr_file.close()
+    assert problems == []
+    for width in widths:
+        share = figure[width]
+        assert share["text"].startswith("14,532,259 ")
+        assert share["numberLines"] == 1
+        if width <= 480:
+            assert share["fontSize"] == "36px"
+            assert share["whiteSpace"] == "normal"
+        else:
+            assert share["fontSize"] == "44px"
+            assert share["whiteSpace"] == "nowrap"
+            assert share["lines"] == 1
+    assert figure[390]["lines"] > 1
 
 
 def test_printed_source_urls_break_only_at_delimiters(tmp_path):
