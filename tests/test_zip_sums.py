@@ -132,6 +132,27 @@ def test_the_guide_says_what_the_list_inside_the_zip_is():
         assert "Screenshot from the Mac build" not in windows
 
 
+def test_the_separate_checksum_file_lists_every_release_file():
+    sentence = (
+        "all 13 release files: the three zips, how-to-open.md and the nine how-to pictures"
+    )
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    guides = (
+        ROOT / "docs" / "how-to-open.md",
+        ROOT / "src" / "white_cliff" / "data" / "how-to-open.md",
+    )
+    for path in guides:
+        text = path.read_text(encoding="utf-8")
+        pictures = set(re.findall(r"\(how-to-[^)]+\.png\)", text))
+        assert len(pictures) == 9
+        assert sentence in text
+        assert "one long number for each zip" not in text
+    assert sentence in readme
+    assert "one long number for each zip" not in readme
+    assembler = (ROOT / "scripts" / "assemble_release.py").read_text(encoding="utf-8")
+    assert "one long number for each zip" not in assembler
+
+
 def test_markdown_keeps_unix_line_endings_on_every_computer():
     text = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "*.md text eol=lf" in text.splitlines()
