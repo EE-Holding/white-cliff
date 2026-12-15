@@ -199,11 +199,14 @@ def _open(label: str, app: Path, home: Path, work: Path, limit: float = LIMIT) -
         str(app),
     ]
     say(label, "open-invoked", 0.0)
-    result = _run(cmd)
-    if result.returncode != 0:
-        say(label, "open-failed", time.monotonic() - started, public(result.stderr))
-        return None
-    return _watch(label, work.name, home, phase_file, started, limit)
+    # open does not exit while a warning is on screen. Do not wait for it.
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        return _watch(label, work.name, home, phase_file, started, limit)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
 
 
 def measure(src: Path, label: str, mutate, *, block_first: bool = False) -> float | None:
@@ -219,7 +222,7 @@ def measure(src: Path, label: str, mutate, *, block_first: bool = False) -> floa
         if block_first:
             _run(["xattr", "-w", "com.apple.quarantine", "0083;00000000;Safari;", str(app)])
             say(label, "quarantine-on", 0.0)
-            _open(label + "-blocked", app, home, work, limit=20)
+            _open(label + "-blocked", app, home, work, limit=45)
             _kill(work.name)
             time.sleep(0.3)
         _quarantine_cycle(app)
@@ -254,12 +257,15 @@ def main(argv: list[str]) -> int:
     print(f"phase setup built-launcher {kind}", flush=True)
     results: dict[str, float | None] = {}
     results["bootloader"] = measure(src, "bootloader", as_bootloader)
-    boot = results["bootloader"]
-    if boot is not None and boot < SLOW:
-        results["bootloader-after-block"] = measure(src, "bootloader-after-block", as_bootloader, block_first=True)
+    results["bootloader-after-block"] = measure(
+        src, "bootloader-after-block", as_bootloader, block_first=True
+    )
     results["shipped"] = measure(src, "shipped", None)
-    results["script"] = measure(src, "script", as_script)
-    results["executable-only"] = measure(src, "executable-only", as_executable_only)
+    results["shipped-after-block"] = measure(src, "shipped-after-block", None, block_first=True)
+    results["script-after-block"] = measure(src, "script-after-block", as_script, block_first=True)
+    results["executable-only-after-block"] = measure(
+        src, "executable-only-after-block", as_executable_only, block_first=True
+    )
     for name, elapsed in results.items():
         shown = "none" if elapsed is None else f"{elapsed:.3f}"
         print(f"result {name} {shown}", flush=True)

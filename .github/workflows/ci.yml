@@ -78,7 +78,7 @@ jobs:
           "$PY" scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: Time a Finder open
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: python3 scripts/time_finder_open.py "dist/White Cliff.app"
       - name: No German in the download
         run: python3 scripts/scan_german.py WhiteCliff-Mac.zip
@@ -143,7 +143,7 @@ jobs:
           python3 scripts/check_universal.py "extracted/White Cliff.app"
           python3 scripts/scan_german.py downloaded/WhiteCliff-Mac.zip
       - name: Time a Finder open
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: python3 scripts/time_finder_open.py "extracted/White Cliff.app"
       - name: Smoke
         timeout-minutes: 12
