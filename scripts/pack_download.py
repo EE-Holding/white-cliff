@@ -2,7 +2,7 @@
 """Lay out one download folder.
 
 The top holds the program and how-to-open.html. The more folder holds
-SHA256SUMS.txt, the guide text, and the pictures for this computer.
+SHA256SUMS.txt and the pictures for this computer.
 """
 
 from __future__ import annotations

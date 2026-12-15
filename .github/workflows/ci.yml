@@ -73,7 +73,7 @@ jobs:
           "$PY" scripts/check_universal.py "dist/White Cliff.app"
           stage="WhiteCliff-Mac"
           "$PY" scripts/pack_download.py --stage "$stage" --program "dist/White Cliff.app" --system mac --guide docs/how-to-open.md --docs docs
-          ditto -c -k --keepParent "$stage" "$stage.zip"
+          ditto -c -k "$stage" "$stage.zip"
           "$PY" scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: No German in the download
@@ -133,8 +133,10 @@ jobs:
           path: downloaded
       - name: Check both chips
         run: |
-          unzip -q downloaded/WhiteCliff-Mac.zip
-          python3 scripts/check_universal.py "WhiteCliff-Mac/White Cliff.app"
+          rm -rf extracted
+          mkdir extracted
+          ditto -x -k downloaded/WhiteCliff-Mac.zip extracted
+          python3 scripts/check_universal.py "extracted/White Cliff.app"
           python3 scripts/scan_german.py downloaded/WhiteCliff-Mac.zip
       - name: Smoke
         timeout-minutes: 12
@@ -143,12 +145,12 @@ jobs:
           unset SSL_CERT_DIR
           unset REQUESTS_CA_BUNDLE
           unset CURL_CA_BUNDLE
-          python3 scripts/smoke_mac.py "WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_mac.py "extracted/White Cliff.app/Contents/MacOS/White Cliff"
       - name: Start and quit
         timeout-minutes: 8
         run: |
-          python3 scripts/smoke_quit.py "WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
-          python3 scripts/smoke_quit.py --open-app "WhiteCliff-Mac/White Cliff.app"
+          python3 scripts/smoke_quit.py "extracted/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_quit.py --open-app "extracted/White Cliff.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -172,7 +174,8 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name "White Cliff" --collect-submodules white_cliff --collect-data white_cliff --collect-data certifi scripts/desktop_entry.py
           python scripts/pack_download.py --stage WhiteCliff-Windows --program "dist/White Cliff.exe" --system windows --guide docs/how-to-open.md --docs docs
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive -Path WhiteCliff-Windows -DestinationPath "WhiteCliff-Windows.zip"
+          python scripts/zip_sums.py zip WhiteCliff-Windows WhiteCliff-Windows.zip
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           python scripts/zip_sums.py check "WhiteCliff-Windows.zip"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $hash = (Get-FileHash "WhiteCliff-Windows.zip" -Algorithm SHA256).Hash.ToLower()

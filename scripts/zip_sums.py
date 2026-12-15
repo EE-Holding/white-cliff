@@ -1,6 +1,7 @@
 """Write SHA256SUMS.txt into a download folder, or check it inside the finished zip.
 
     python scripts/zip_sums.py write FOLDER
+    python scripts/zip_sums.py zip FOLDER ZIP
     python scripts/zip_sums.py check ZIP
 
 The list is more/SHA256SUMS.txt. It names every regular file in the folder
@@ -42,6 +43,25 @@ def write_sums(folder: Path) -> Path:
         for relative, digest in entries:
             out.write(f"{digest}  {relative}\n")
     return target
+
+
+def write_zip(stage: Path, dest: Path) -> None:
+    """Zip the folder contents, with no extra folder around them."""
+    stage = Path(stage)
+    dest = Path(dest)
+    if dest.exists():
+        dest.unlink()
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(stage.rglob("*")):
+            relative = path.relative_to(stage).as_posix()
+            if path.is_symlink():
+                info = zipfile.ZipInfo(relative)
+                info.external_attr = (stat.S_IFLNK | 0o755) << 16
+                archive.writestr(info, str(path.readlink()))
+            elif path.is_dir():
+                archive.writestr(relative + "/", b"")
+            elif path.is_file():
+                archive.write(path, relative)
 
 
 def _is_link(info: zipfile.ZipInfo) -> bool:
@@ -91,6 +111,10 @@ def check_zip(archive: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[0] == "zip":
+        write_zip(Path(argv[1]), Path(argv[2]))
+        print(argv[2])
+        return 0
     if len(argv) != 2 or argv[0] not in {"write", "check"}:
         print(__doc__, file=sys.stderr)
         return 2

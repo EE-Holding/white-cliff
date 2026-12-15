@@ -279,15 +279,9 @@ def test_the_assembler_writes_the_release_files_and_does_not_publish(tmp_path: P
     assert "WhiteCliff-Mac.zip" not in notes
 
 
-def _packed(stage: Path, dest: Path) -> Path:
-    with zipfile.ZipFile(dest, "w") as archive:
-        for path in sorted(stage.rglob("*")):
-            name = stage.name + "/" + path.relative_to(stage).as_posix()
-            if path.is_dir():
-                archive.writestr(name + "/", b"")
-            else:
-                archive.write(path, name)
-    return dest
+def _roots(archive: Path) -> set[str]:
+    with zipfile.ZipFile(archive) as zipped:
+        return {name.split("/", 1)[0] for name in zipped.namelist() if name}
 
 
 def test_each_download_keeps_its_own_pictures_under_more(tmp_path: Path):
@@ -318,7 +312,10 @@ def test_each_download_keeps_its_own_pictures_under_more(tmp_path: Path):
     assert 'src="more/how-to-windows-more-info.png"' in page
     assert "how-to-mac-" not in page
     assert "Right-click the zip file, click Extract All, then click Extract." in page
-    assert sums.check_zip(_packed(windows, tmp_path / "WhiteCliff-Windows.zip")) == []
+    windows_zip = tmp_path / "WhiteCliff-Windows.zip"
+    sums.write_zip(windows, windows_zip)
+    assert sums.check_zip(windows_zip) == []
+    assert _roots(windows_zip) == {"White Cliff.exe", "how-to-open.html", "more"}
 
     app = tmp_path / "White Cliff.app"
     (app / "Contents" / "MacOS").mkdir(parents=True)
@@ -332,7 +329,11 @@ def test_each_download_keeps_its_own_pictures_under_more(tmp_path: Path):
     mac_page = (mac / "how-to-open.html").read_text(encoding="utf-8")
     assert 'src="more/how-to-mac-icon.png"' in mac_page
     assert "how-to-windows-" not in mac_page
-    assert sums.check_zip(_packed(mac, tmp_path / "WhiteCliff-Mac.zip")) == []
+    mac_zip = tmp_path / "WhiteCliff-Mac.zip"
+    sums.write_zip(mac, mac_zip)
+    assert sums.check_zip(mac_zip) == []
+    assert "White Cliff.app" in _roots(mac_zip)
+    assert "WhiteCliff-Mac" not in _roots(mac_zip)
 
 
 def test_a_one_chip_program_is_refused():
