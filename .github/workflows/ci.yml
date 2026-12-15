@@ -38,10 +38,9 @@ jobs:
         run: python3 scripts/check_authorship.py --range 6397b468a59a725d727a9b7abf5b3756655fa76f..HEAD
 
   # macos-14 was removed from GitHub Actions on 2026-11-02.
-  # One Mac zip holds both chips. It is built on the Intel runner and smoked there again.
-  # The Apple silicon runners were not accepting jobs.
+  # One Mac zip holds both chips. It is built on macos-15 and smoked again on macos-15-intel.
   package-apple-silicon:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -82,7 +81,9 @@ jobs:
         timeout-minutes: 15
         run: python3 scripts/time_finder_open.py "dist/White Cliff.app"
       - name: No German in the download
-        run: python3 scripts/scan_german.py WhiteCliff-Mac.zip
+        run: |
+          PY=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+          "$PY" scripts/scan_german.py WhiteCliff-Mac.zip
       - name: Show the old certificate failure
         run: |
           saved_file="${SSL_CERT_FILE-}"

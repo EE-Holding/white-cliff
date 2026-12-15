@@ -43,6 +43,11 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert silicon.index("scripts/time_finder_open.py") < silicon.index("scripts/smoke_mac.py")
     assert intel.index("scripts/time_finder_open.py") < intel.index("scripts/smoke_mac.py")
     assert "target-architecture universal2" in silicon
+    assert "runs-on: macos-15\n" in silicon
+    german = silicon.split("No German in the download", 1)[1].split("Show the old", 1)[0]
+    assert "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3" in german
+    assert "scripts/scan_german.py WhiteCliff-Mac.zip" in german
+    assert silicon.index("scripts/scan_german.py") < silicon.index("scripts/smoke_mac.py")
     assert "--onefile" not in silicon
     assert "releases/download/v0.1.0" in opener
     assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon

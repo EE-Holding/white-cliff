@@ -72,7 +72,11 @@ def test_a_mac_launcher_is_read_as_text_when_the_program_beside_it_opens(tmp_pat
     monkeypatch.setattr(scanner, "_scan_program", fake_scan)
     report, _third, _files = scanner.scan(tmp_path)
     assert report == []
-    launcher.write_bytes(b"Der Wert stieg")
+    launcher.write_bytes(b"\xca\xfe\xba\xbe" + b"\0" * 32 + b"Der Wert stieg")
+    report, _third, _files = scanner.scan(tmp_path)
+    assert any(where.endswith("White Cliff") for where, _found in report)
+    assert all("could not be opened" not in found[0] for _where, found in report)
+    launcher.write_bytes(b"#!/bin/sh\nDer Wert stieg\n")
     report, _third, _files = scanner.scan(tmp_path)
     assert any(where.endswith("White Cliff") for where, _found in report)
     assert all("could not be opened" not in found[0] for _where, found in report)
