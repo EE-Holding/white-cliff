@@ -12,9 +12,14 @@ on:
         required: true
         default: v0.1.0
         type: string
+      ci_run_id:
+        description: CI run id of ci.yml, instead of the release tag
+        required: false
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   run:
@@ -34,6 +39,8 @@ jobs:
       WC_TEST_NAME: ${{ vars.WC_TEST_NAME }}
       WC_TEST_EMAIL: ${{ vars.WC_TEST_EMAIL }}
       RELEASE_TAG: ${{ inputs.tag || 'v0.1.0' }}
+      CI_RUN_ID: ${{ inputs.ci_run_id }}
+      GITHUB_TOKEN: ${{ github.token }}
       ASSET: ${{ matrix.asset }}
     steps:
       - uses: actions/checkout@v4

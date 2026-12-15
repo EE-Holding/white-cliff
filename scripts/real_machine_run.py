@@ -1,8 +1,11 @@
 """Run a downloaded White Cliff release on a real Mac or Windows runner, the way a person would.
 
     python scripts/real_machine_run.py TAG ASSET OUTDIR
+    python scripts/real_machine_run.py --ci-run RUN_ID ASSET OUTDIR
 
-Downloads ASSET and SHA256SUMS.txt from the public release TAG, checks the sum, marks the zip
+Downloads ASSET and SHA256SUMS.txt from the public release TAG and checks the sum.
+When CI_RUN_ID is set, or --ci-run is given, it instead downloads the zip built by that
+run of ci.yml and checks the sum shipped beside it. It marks the zip
 as downloaded from the internet (com.apple.quarantine on a Mac, Mark-of-the-Web on Windows),
 unzips it, opens the app the way a double-click does, and records whether Gatekeeper or
 SmartScreen stops it. If it does, the run takes a screenshot of the block, records the step as
@@ -64,7 +67,7 @@ NAME = os.environ.get("WC_TEST_NAME", "")
 EMAIL = os.environ.get("WC_TEST_EMAIL", "")
 UA = f"{NAME} {EMAIL}"
 WORK = Path.home() / "Downloads" / "wc-real-machine"
-TAG = ASSET = ""
+TAG = ASSET = CI_RUN = ""
 OUT = Path("out").resolve()
 LOG = None
 T0 = time.time()
@@ -74,8 +77,20 @@ _SPAWNED: list[subprocess.Popen] = []
 
 
 def init(argv: list[str]) -> None:
-    global TAG, ASSET, OUT, LOG
-    TAG, ASSET, OUT = argv[1], argv[2], Path(argv[3]).resolve()
+    global TAG, ASSET, OUT, LOG, CI_RUN
+    args = argv[1:]
+    CI_RUN = os.environ.get("CI_RUN_ID", "").strip()
+    if args and args[0] == "--ci-run":
+        if len(args) != 4:
+            raise SystemExit("usage: real_machine_run.py --ci-run RUN_ID ASSET OUTDIR")
+        CI_RUN = args[1].strip()
+        ASSET, OUT = args[2], Path(args[3]).resolve()
+    elif len(args) != 3:
+        raise SystemExit("usage: real_machine_run.py TAG ASSET OUTDIR")
+    else:
+        TAG, ASSET, OUT = args[0], args[1], Path(args[2]).resolve()
+    if CI_RUN:
+        TAG = "ci-" + CI_RUN
     OUT.mkdir(parents=True, exist_ok=True)
     LOG = open(OUT / "steps.txt", "a", encoding="utf-8")
 
@@ -281,7 +296,95 @@ def fetch(url: str, dest: Path) -> None:
                 raise TimeoutError(f"download longer than {DOWNLOAD_TIMEOUT:.0f}s")
 
 
+def _choose_artifact(artifacts: list, asset: str) -> dict | None:
+    live = [item for item in artifacts if not item.get("expired")]
+    by_name = {item.get("name"): item for item in live}
+    stem = asset[:-4] if asset.endswith(".zip") else asset
+    if stem in by_name:
+        return by_name[stem]
+    if "Mac" in asset and "WhiteCliff-Mac" in by_name:
+        return by_name["WhiteCliff-Mac"]
+    if "Windows" in asset and "WhiteCliff-Windows" in by_name:
+        return by_name["WhiteCliff-Windows"]
+    return None
+
+
+def _github(url: str) -> bytes:
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise RuntimeError("GITHUB_TOKEN is not set")
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "User-Agent": "white-cliff-real-machine",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=STEP_TIMEOUT) as response:
+        return response.read()
+
+
+def download_ci() -> Path | None:
+    """Download the zip a ci.yml run built, and check the sum stored beside it."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    api = f"https://api.github.com/repos/{REPO}/actions/runs/{CI_RUN}/artifacts?per_page=100"
+    try:
+        payload = json.loads(_github(api).decode("utf-8"))
+    except Exception as exc:
+        record("download CI artifacts", "FAIL", type(exc).__name__)
+        return None
+    artifacts = payload.get("artifacts") or []
+    chosen = _choose_artifact(artifacts, ASSET)
+    if not chosen:
+        names = ", ".join(str(item.get("name", "")) for item in artifacts)
+        record("download CI artifacts", "FAIL", "no matching artifact among " + names[:300])
+        return None
+    step(f"CI run {CI_RUN} artifact {chosen.get('name')}")
+    try:
+        blob = _github(str(chosen.get("archive_download_url", "")))
+    except Exception as exc:
+        record("download CI artifacts", "FAIL", type(exc).__name__)
+        return None
+    archive = WORK / "ci-artifact.zip"
+    archive.write_bytes(blob)
+    unpacked = WORK / "ci-unpacked"
+    if unpacked.exists():
+        shutil.rmtree(unpacked)
+    unpacked.mkdir()
+    with zipfile.ZipFile(archive) as packed:
+        packed.extractall(unpacked)
+    zips = [path for path in unpacked.glob("*.zip") if path.is_file()]
+    sums = unpacked / "SHA256SUMS"
+    if len(zips) != 1 or not sums.is_file():
+        record("download CI artifacts", "FAIL", "artifact did not contain one zip and SHA256SUMS")
+        return None
+    inner = zips[0]
+    want = {}
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            want[parts[1].lstrip("*")] = parts[0]
+    got = hashlib.sha256(inner.read_bytes()).hexdigest()
+    expected = want.get(inner.name)
+    ok = expected is not None and got == expected
+    record(
+        "sha256 matches the CI artifact",
+        "PASS" if ok else "FAIL",
+        f"{inner.name} {got} expected {expected}",
+    )
+    if not ok:
+        return None
+    dest = WORK / ASSET
+    dest.write_bytes(inner.read_bytes())
+    step(f"downloaded CI artifact {chosen.get('name')} as {ASSET}")
+    return dest
+
+
 def download() -> Path | None:
+    if CI_RUN:
+        return download_ci()
     WORK.mkdir(parents=True, exist_ok=True)
     base = f"https://github.com/{REPO}/releases/download/{TAG}/"
     for name in (ASSET, "SHA256SUMS.txt"):
@@ -304,8 +407,12 @@ def mark_downloaded(path: Path) -> None:
         run(["xattr", "-w", "com.apple.quarantine", value, str(path)], check=True)
         step(f"quarantine set on the zip like Safari: {sh(['xattr', '-p', 'com.apple.quarantine', str(path)])}")
     if WIN:
+        if CI_RUN:
+            host = f"https://github.com/{REPO}/actions/runs/{CI_RUN}"
+        else:
+            host = f"https://github.com/{REPO}/releases/download/{TAG}/{ASSET}"
         with open(str(path) + ":Zone.Identifier", "w", encoding="ascii") as ads:
-            ads.write(f"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/{REPO}/releases/download/{TAG}/{ASSET}\r\n")
+            ads.write(f"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={host}\r\n")
         step("Mark-of-the-Web (ZoneId=3) set on the zip like Edge")
 
 
@@ -362,6 +469,55 @@ def wait_port(limit: float) -> int | None:
     return None
 
 
+def windows_window_titles() -> list[str]:
+    """Titles of visible windows, so the block can be named from the one that is open."""
+    script = WORK / "window-titles.ps1"
+    script.write_text(
+        "Add-Type -TypeDefinition @'\n"
+        "using System;\n"
+        "using System.Text;\n"
+        "using System.Collections.Generic;\n"
+        "using System.Runtime.InteropServices;\n"
+        "public class WcTitles {\n"
+        "  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);\n"
+        '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);\n'
+        '  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder s, int n);\n'
+        '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);\n'
+        "  public static string All() {\n"
+        "    var list = new List<string>();\n"
+        "    EnumWindows((h, l) => {\n"
+        "      if (!IsWindowVisible(h)) return true;\n"
+        "      var sb = new StringBuilder(512);\n"
+        "      GetWindowText(h, sb, sb.Capacity);\n"
+        "      var t = sb.ToString();\n"
+        "      if (t.Length > 0) list.Add(t);\n"
+        "      return true;\n"
+        "    }, IntPtr.Zero);\n"
+        '    return string.Join("\\n", list);\n'
+        "  }\n"
+        "}\n"
+        "'@\n"
+        "[WcTitles]::All()\n",
+        encoding="utf-8",
+    )
+    text = sh(["powershell", "-NoProfile", "-File", str(script)], 20)
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def windows_block_reason(facts: dict) -> str:
+    titles = windows_window_titles()
+    step("windows window titles: " + " | ".join(titles)[:500])
+    blob = "\n".join(titles)
+    if "Open File - Security Warning" in blob:
+        return "Open File security warning (publisher could not be verified)"
+    if "Windows protected your PC" in blob or "Windows Security" in blob:
+        return "SmartScreen"
+    return (
+        f"no security window title in {STEP_TIMEOUT:.0f} s "
+        f"(Authenticode {facts.get('authenticode', '?')})"
+    )
+
+
 def double_click(target: Path) -> str:
     """What a double-click does. Returns at once; whether the app really started is wait_port's job."""
     if MAC:
@@ -400,7 +556,7 @@ def open_like_a_person(target: Path, tag: str, facts: dict, run_info: dict) -> i
     if MAC:
         reason = f"Gatekeeper: spctl {facts.get('spctl', '?')[:120]!r}, app did not open in {STEP_TIMEOUT:.0f} s"
     else:
-        reason = f"SmartScreen/MotW: no window or app page in {STEP_TIMEOUT:.0f} s (Authenticode {facts.get('authenticode', '?')})"
+        reason = windows_block_reason(facts)
     run_info.update(first_run_blocked=True, block_reason=reason, block_screenshot=shot.name if took else None)
     record(f"{tag}: open with download mark", "BLOCKED", reason + (f"; screenshot {shot.name}" if took else "; no screenshot could be taken"))
     if MAC:
