@@ -19,6 +19,9 @@ from pathlib import Path
 STARTING_LINE = "White Cliff is starting, this can take up to a minute the first time"
 
 _LAUNCHER = """#!/bin/sh
+if [ -n "${WC_PHASE_LOG-}" ]; then
+  printf 'phase launcher\\n' >> "$WC_PHASE_LOG"
+fi
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 page="$here/../Resources/starting.html"
 if [ -n "${BROWSER-}" ]; then
@@ -37,6 +40,14 @@ _STUB = r"""
 #include <unistd.h>
 
 int main(int argc, char **argv) {
+    const char *phase = getenv("WC_PHASE_LOG");
+    if (phase != NULL && phase[0] != '\0') {
+        FILE *fh = fopen(phase, "a");
+        if (fh != NULL) {
+            fputs("phase stub\n", fh);
+            fclose(fh);
+        }
+    }
     char exe[4096];
     uint32_t size = (uint32_t)sizeof(exe);
     char page[4096];

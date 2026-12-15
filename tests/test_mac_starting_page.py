@@ -33,11 +33,14 @@ def test_the_mac_app_shows_the_starting_line_before_the_program(tmp_path):
     assert text.startswith("#!")
     assert "white-cliff-bin" in text
     assert "starting.html" in text
+    assert "WC_PHASE_LOG" in text
     module.install(app)
     assert (macos / "white-cliff-bin").read_bytes() == original
 
 
 def test_startup_marks_land_in_a_timing_file(tmp_path, monkeypatch):
+    phase = tmp_path / "phases"
+    monkeypatch.setenv("WC_PHASE_LOG", str(phase))
     url = tmp_path / "opened-url"
     monkeypatch.setenv("URL_FILE", str(url))
     monkeypatch.delenv("WHITE_CLIFF_T0", raising=False)
@@ -47,3 +50,7 @@ def test_startup_marks_land_in_a_timing_file(tmp_path, monkeypatch):
     assert "timing imported " in timing
     module.mark("calling-main")
     assert "timing calling-main " in Path(str(url) + ".timing").read_text(encoding="utf-8")
+    logged = phase.read_text(encoding="utf-8")
+    assert "phase python " in logged
+    assert "phase calling-main " in logged
+    assert "T" in logged and "Z" in logged

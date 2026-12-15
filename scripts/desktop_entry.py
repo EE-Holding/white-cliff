@@ -25,6 +25,15 @@ def mark(label: str) -> None:
                 handle.flush()
         except OSError:
             pass
+    phase = os.environ.get("WC_PHASE_LOG", "")
+    if phase:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        try:
+            with open(phase, "a", encoding="utf-8") as handle:
+                handle.write(f"phase {label} {stamp} {elapsed:.3f}\n")
+                handle.flush()
+        except OSError:
+            pass
     stream = sys.stderr
     if stream is None:
         return

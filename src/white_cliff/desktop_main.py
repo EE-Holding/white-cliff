@@ -191,6 +191,13 @@ def _forget(slot: "Instance") -> None:
             pass
 
 
+def note_phase(label: str) -> None:
+    """Write a startup mark when the program was started from the download entry."""
+    mark = getattr(sys.modules.get("__main__"), "mark", None)
+    if callable(mark):
+        mark(label)
+
+
 def _note(url: str) -> None:
     """Leave the address where a caller asked for it, before the browser opens."""
     path = os.environ.get("URL_FILE", "")
@@ -207,17 +214,21 @@ def main() -> int:
     slot = Instance(app_data_dir())
     owner, running = slot.start_or_url(probe_port)
     if running:
+        note_phase("already-running")
         _note(running)
         webbrowser.open(running)
         return 0
     if not owner:
         return 0
     desktop = Desktop.create()
+    note_phase("before-server")
     server = make_server(desktop)
+    note_phase("server-bound")
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     port = server.server_address[1]
     slot.publish(port)
+    note_phase("published")
     try:
         address = f"http://127.0.0.1:{port}/"
         _note(address)

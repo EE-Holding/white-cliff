@@ -26,6 +26,10 @@ def _driver():
 
 
 def test_both_mac_jobs_smoke_the_built_binary():
+    opener = (ROOT / "scripts" / "time_finder_open.py").read_text(encoding="utf-8")
+    assert "com.apple.quarantine" in opener
+    assert '["ditto"' in opener or '"ditto"' in opener
+    assert '"open"' in opener
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     jobs = workflow.split("package-windows", 1)[0]
     silicon, intel = jobs.split("package-intel-mac", 1)
@@ -36,6 +40,8 @@ def test_both_mac_jobs_smoke_the_built_binary():
     assert silicon.index("scripts/mac_starting_page.py") < silicon.index("scripts/check_universal.py")
     assert silicon.index("scripts/mac_starting_page.py") < silicon.index("scripts/pack_download.py")
     assert silicon.index("PyInstaller") < silicon.index("scripts/smoke_mac.py")
+    assert silicon.index("scripts/time_finder_open.py") < silicon.index("scripts/smoke_mac.py")
+    assert intel.index("scripts/time_finder_open.py") < intel.index("scripts/smoke_mac.py")
     assert "target-architecture universal2" in silicon
     assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon
     assert "python -m PyInstaller" not in intel
