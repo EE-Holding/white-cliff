@@ -396,6 +396,24 @@ def test_the_quit_words_are_english_only():
     assert QUIT == "Quit White Cliff"
 
 
+def test_the_closed_message_is_the_same_everywhere():
+    from white_cliff.desktop_copy import CLOSED
+    from white_cliff.lexicon import STRINGS
+    from white_cliff.present import closed_page, first_run_page, search_page
+
+    old = "White Cliff has closed. Open it again to keep going."
+    message = f"{QUIT_DONE} {QUIT_AGAIN}"
+    assert CLOSED == message
+    assert STRINGS["CLOSED"] == message
+    closed = closed_page()
+    assert QUIT_DONE in closed
+    assert QUIT_AGAIN in closed
+    assert old not in closed
+    for page in (first_run_page(token="t"), search_page("t")):
+        assert message in page
+        assert old not in page
+
+
 def test_the_windows_job_starts_the_program_the_way_explorer_does():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     job = workflow.split("package-windows", 1)[1]

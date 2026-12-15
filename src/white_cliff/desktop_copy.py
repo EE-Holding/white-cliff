@@ -32,10 +32,10 @@ FINDING = "Finding the company"
 FILING_LIST = "Getting the filing list"
 READING = "Reading the filing"
 READING_PRIOR = "Reading the filing and the earlier quarter"
-CLOSED = "White Cliff has closed. Open it again to keep going."
 QUIT = "Quit White Cliff"
 QUIT_DONE = "White Cliff is closed. You can close this tab."
 QUIT_AGAIN = "To use it again, open White Cliff the same way as before."
+CLOSED = f"{QUIT_DONE} {QUIT_AGAIN}"
 
 __all__ = [
     "BUSY",

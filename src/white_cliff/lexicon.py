@@ -210,7 +210,7 @@ STRINGS: dict[str, str] = {
     'ONLY_SEC': 'White Cliff only contacts sec.gov.',
     'REFUSED': 'White Cliff did not accept that request.',
     'LOOKING': 'Looking this up…',
-    'CLOSED': 'White Cliff has closed. Open it again to keep going.',
+    'CLOSED': 'White Cliff is closed. You can close this tab. To use it again, open White Cliff the same way as before.',
     'SEC_CERT': 'White Cliff could not confirm the connection to sec.gov. Try again.',
     'SEC_REFUSED': 'sec.gov did not accept the name and email. Check them and try again.',
     'PR.report_10q': 'Quarterly report for the three months ended {date}.',
