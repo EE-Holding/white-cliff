@@ -38,15 +38,17 @@ The download is not signed. A Mac uses WhiteCliff-Mac.zip. A Windows computer us
 
 4. Open the extracted folder and double-click White Cliff.exe.
 
-5. When a blue "Windows protected your PC" box appears, click the small More info link.
+5. If you see "The publisher could not be verified", click Run.
+
+6. When a blue "Windows protected your PC" box appears, click the small More info link.
 
 ![Drawing, not a screenshot: the Windows message, with More info marked.](how-to-windows-more-info.png)
 
-6. Click Run anyway.
+7. Click Run anyway.
 
 ![Drawing, not a screenshot: the Windows message, with Run anyway marked.](how-to-windows-run.png)
 
-7. The browser shows a page that runs only on this computer.
+8. The browser shows a page that runs only on this computer.
 
 ![Screenshot taken on a Mac: the same page opens on Windows.](how-to-app.png)
 

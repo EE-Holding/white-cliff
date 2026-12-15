@@ -155,7 +155,9 @@ def test_the_guide_opens_with_plain_steps():
     assert 'When a blue "Windows protected your PC" box appears, click the small More info link.' in windows
     assert windows.index("If Edge shows the download as unsafe") < windows.index("Right-click the zip file")
     assert windows.index("Right-click the zip file") < windows.index("Open the extracted folder")
-    assert windows.index("Open the extracted folder") < windows.index("Windows protected your PC")
+    assert 'If you see "The publisher could not be verified", click Run.' in windows
+    assert windows.index("Open the extracted folder") < windows.index("could not be verified")
+    assert windows.index("could not be verified") < windows.index("Windows protected your PC")
     assert windows.index("Windows protected your PC") < windows.index("Click Run anyway.")
     assert "how-to-windows-more-info.png" in windows
     assert "how-to-windows-run.png" in windows
@@ -199,8 +201,9 @@ def test_the_note_names_the_files_and_the_warning_buttons():
     assert "White-Cliff-" not in docs
     assert "White-Cliff-Windows.exe" not in docs
     assert re.search(r"(?m)^1\. ", docs)
-    for jargon in ("Gatekeeper", "SmartScreen", "safe", "trusted", "verified"):
+    for jargon in ("Gatekeeper", "SmartScreen", "safe", "trusted"):
         assert re.search(rf"\b{jargon}\b", docs) is None
+    assert re.search(r"\bverified\b", docs.replace("could not be verified", "")) is None
 
 
 def test_unreviewed_guides_stay_out_of_the_repo():
@@ -625,7 +628,7 @@ def test_the_rendered_guide_uses_large_type():
     assert "![" not in page
     assert "](" not in page
     lists = re.findall(r"<ol>(.*?)</ol>", page, re.S)
-    assert [len(re.findall(r"<li>", items)) for items in lists] == [7, 7]
+    assert [len(re.findall(r"<li>", items)) for items in lists] == [7, 8]
     assert "Unzip the Mac file." in lists[0]
     assert "Right-click the zip file, click Extract All, then click Extract." in lists[1]
     source = (ROOT / "scripts" / "render_guides.py").read_text(encoding="utf-8")
