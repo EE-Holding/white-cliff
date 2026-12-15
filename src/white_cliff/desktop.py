@@ -6,6 +6,7 @@ import email
 import hashlib
 import json
 import secrets
+import socketserver
 import time
 import urllib.parse
 from email import policy
@@ -637,6 +638,24 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(page.status, page.body.encode("utf-8"), page.location, page.content_type)
 
 
+LOOPBACK_PORT = 47321
+
+
+class _LoopbackServer(ThreadingHTTPServer):
+    """A server on 127.0.0.1 that does not look up a host name."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
+
 def make_server(desktop: Desktop) -> ThreadingHTTPServer:
     handler = type("WhiteCliffHandler", (_Handler,), {"desktop": desktop})
-    return ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    try:
+        return _LoopbackServer(("127.0.0.1", LOOPBACK_PORT), handler)
+    except OSError:
+        return _LoopbackServer(("127.0.0.1", 0), handler)

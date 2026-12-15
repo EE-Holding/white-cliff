@@ -340,6 +340,29 @@ def test_make_server_listens_on_loopback_only(monkeypatch, tmp_path):
         server.server_close()
 
 
+def test_the_server_does_not_look_up_a_host_name(monkeypatch, tmp_path):
+    import socket
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("host lookup")
+
+    monkeypatch.setattr(socket, "getfqdn", boom)
+    monkeypatch.setattr(socket, "gethostname", boom)
+    app = _app(monkeypatch, tmp_path)
+    server = make_server(app)
+    try:
+        assert server.server_address == ("127.0.0.1", 47321)
+        assert server.server_name == "127.0.0.1"
+        other = make_server(app)
+        try:
+            assert other.server_address[0] == "127.0.0.1"
+            assert other.server_address[1] != 47321
+        finally:
+            other.server_close()
+    finally:
+        server.server_close()
+
+
 def _headers(response: http.client.HTTPResponse) -> dict[str, str]:
     return {key.lower(): value for key, value in response.getheaders()}
 

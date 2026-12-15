@@ -169,7 +169,8 @@ def test_quit_shows_a_calm_closed_page_and_stops(monkeypatch, tmp_path):
     assert QUIT_DONE in page.body
     assert QUIT_AGAIN in page.body
     assert 'action="/quit"' not in page.body
-    assert "<script" not in page.body
+    assert "/stay" not in page.body
+    assert "location.replace" in page.body
     assert app.should_quit()
 
 

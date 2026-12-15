@@ -720,12 +720,24 @@ def _quit_control(token: str) -> str:
 
 
 def closed_page() -> str:
-    """What the tab shows after Quit. Nothing on it talks to the app again."""
-    return _shell(
+    """What the tab shows after Quit. It moves on when the app is open again."""
+    page = _shell(
         f'<p class="notice">{html.escape(QUIT_DONE)}</p>\n'
         f"<p>{html.escape(QUIT_AGAIN)}</p>\n",
         live=False,
     )
+    script = (
+        "<script>\n"
+        "setInterval(function () {\n"
+        '  fetch("/", {cache: "no-store", credentials: "same-origin"}).then(function (response) {\n'
+        "    return response.text();\n"
+        "  }).then(function (html) {\n"
+        '    if (html.indexOf("action=\\"/" + "quit\\"") !== -1) location.replace("/");\n'
+        "  }).catch(function () {});\n"
+        "}, 1000);\n"
+        "</script>\n"
+    )
+    return page.replace("</body>", script + "</body>", 1)
 
 
 def _change_link() -> str:
