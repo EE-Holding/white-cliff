@@ -209,7 +209,7 @@ def _open(label: str, app: Path, home: Path, work: Path, limit: float = LIMIT) -
             proc.wait(timeout=5)
 
 
-def measure(src: Path, label: str, mutate, *, block_first: bool = False) -> float | None:
+def measure(src: Path, label: str, mutate, *, block_first: bool = False, block_limit: float = 45) -> float | None:
     work = Path(tempfile.mkdtemp(prefix=f"wc-time-{uuid.uuid4().hex[:8]}-"))
     home = work / "home"
     home.mkdir()
@@ -222,7 +222,7 @@ def measure(src: Path, label: str, mutate, *, block_first: bool = False) -> floa
         if block_first:
             _run(["xattr", "-w", "com.apple.quarantine", "0083;00000000;Safari;", str(app)])
             say(label, "quarantine-on", 0.0)
-            _open(label + "-blocked", app, home, work, limit=45)
+            _open(label + "-blocked", app, home, work, limit=block_limit)
             _kill(work.name)
             time.sleep(0.3)
         _quarantine_cycle(app)
@@ -239,6 +239,43 @@ def measure(src: Path, label: str, mutate, *, block_first: bool = False) -> floa
         return elapsed
     finally:
         _kill(work.name)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def measure_published_v010() -> dict[str, float | None]:
+    """Time the published v0.1.0 zip the same way, for a before number."""
+    import urllib.request
+
+    name = (
+        "WhiteCliff-Mac-Apple-silicon.zip"
+        if os.uname().machine == "arm64"
+        else "WhiteCliff-Mac-Intel.zip"
+    )
+    url = f"https://github.com/EE-Holding/white-cliff/releases/download/v0.1.0/{name}"
+    work = Path(tempfile.mkdtemp(prefix="wc-v010-"))
+    found: dict[str, float | None] = {}
+    try:
+        archive = work / name
+        try:
+            urllib.request.urlretrieve(url, archive)
+        except OSError as exc:
+            say("v0.1.0", "download-failed", 0.0, type(exc).__name__)
+            return found
+        extracted = work / "unzipped"
+        extracted.mkdir()
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(extracted)], check=True)
+        apps = [path for path in extracted.rglob("White Cliff.app") if path.is_dir()]
+        if len(apps) != 1:
+            say("v0.1.0", "missing-app", 0.0, str(len(apps)))
+            return found
+        found["v0.1.0"] = measure(apps[0], "v0.1.0", None)
+        first = found["v0.1.0"]
+        if first is not None and first < SLOW:
+            found["v0.1.0-after-long-block"] = measure(
+                apps[0], "v0.1.0-after-long-block", None, block_first=True, block_limit=90
+            )
+        return found
+    finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -266,6 +303,7 @@ def main(argv: list[str]) -> int:
     results["executable-only-after-block"] = measure(
         src, "executable-only-after-block", as_executable_only, block_first=True
     )
+    results.update(measure_published_v010())
     for name, elapsed in results.items():
         shown = "none" if elapsed is None else f"{elapsed:.3f}"
         print(f"result {name} {shown}", flush=True)
