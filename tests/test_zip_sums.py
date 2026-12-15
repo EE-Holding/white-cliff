@@ -26,8 +26,10 @@ def _stage(tmp_path: Path) -> Path:
     stage = tmp_path / "WhiteCliff-Windows"
     (stage / "White Cliff.app" / "Contents" / "MacOS").mkdir(parents=True)
     (stage / "White Cliff.app" / "Contents" / "MacOS" / "White Cliff").write_bytes(b"program")
-    (stage / "how-to-open.md").write_bytes(b"steps\n")
-    (stage / "how-to-app.png").write_bytes(b"\x89PNG picture")
+    (stage / "how-to-open.html").write_bytes(b"steps\n")
+    more = stage / "more"
+    more.mkdir()
+    (more / "how-to-app.png").write_bytes(b"\x89PNG picture")
     return stage
 
 
@@ -50,10 +52,15 @@ def test_the_list_covers_every_file_but_itself(tmp_path):
     sums = _sums()
     stage = _stage(tmp_path)
     sums.write_sums(stage)
-    lines = (stage / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
+    lines = (stage / "more" / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
     names = [line.split("  ", 1)[1] for line in lines]
     assert names == sorted(names)
-    assert names == ["White Cliff.app/Contents/MacOS/White Cliff", "how-to-app.png", "how-to-open.md"]
+    assert names == [
+        "White Cliff.app/Contents/MacOS/White Cliff",
+        "how-to-open.html",
+        "more/how-to-app.png",
+    ]
+    assert (stage / "more" / "SHA256SUMS.txt").is_file()
     for line in lines:
         digest, name = line.split("  ", 1)
         assert re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -80,11 +87,11 @@ def test_a_changed_or_unlisted_file_fails(tmp_path):
     sums = _sums()
     stage = _stage(tmp_path)
     sums.write_sums(stage)
-    (stage / "how-to-open.md").write_bytes(b"changed\n")
+    (stage / "how-to-open.html").write_bytes(b"changed\n")
     (stage / "extra.png").write_bytes(b"new")
     archive = _zip(stage, tmp_path / "WhiteCliff-Windows.zip")
     problems = " ".join(sums.check_zip(archive))
-    assert "how-to-open.md" in problems
+    assert "how-to-open.html" in problems
     assert "extra.png" in problems
 
 
@@ -112,13 +119,17 @@ def test_the_command_line_exits_nonzero_on_a_bad_zip(tmp_path):
 
 def test_every_package_job_writes_and_checks_the_list():
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    jobs = text.split("\n  package-")[1:]
-    assert len(jobs) == 3
-    for job in jobs:
-        write = job.index("scripts/zip_sums.py write")
-        check = job.index("scripts/zip_sums.py check")
-        assert write < check
-        assert "SHA256SUMS" in job
+    apple = text.split("package-apple-silicon:", 1)[1].split("package-intel-mac:", 1)[0]
+    intel = text.split("package-intel-mac:", 1)[1].split("package-windows:", 1)[0]
+    windows = text.split("package-windows:", 1)[1]
+    for job in (apple, windows):
+        assert "scripts/pack_download.py" in job
+        assert "scripts/zip_sums.py check" in job
+    assert "scripts/check_universal.py" in apple
+    assert "scripts/check_universal.py" in intel
+    assert "needs: package-apple-silicon" in intel
+    assert "target-architecture universal2" in apple
+    assert "WhiteCliff-Mac-Intel" not in text
 
 
 def test_the_guide_says_what_the_list_inside_the_zip_is():
@@ -134,7 +145,7 @@ def test_the_guide_says_what_the_list_inside_the_zip_is():
 
 def test_the_separate_checksum_file_lists_every_release_file():
     sentence = (
-        "all 13 release files: the three zips, how-to-open.md and the nine how-to pictures"
+        "all 9 release files: the two zips, how-to-open.md and the six how-to pictures"
     )
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     guides = (
@@ -145,23 +156,24 @@ def test_the_separate_checksum_file_lists_every_release_file():
     for path in guides:
         text = path.read_text(encoding="utf-8")
         found = sorted(set(re.findall(r"\((how-to-[^)]+\.png)\)", text)))
-        assert len(found) == 9
+        assert len(found) == 6
+        assert "It is in the more folder." in text
         assert sentence in text
         assert "one long number for each zip" not in text
         pictures = found
     assert sentence in readme
+    assert "It is in the more folder." in readme
     assert "one long number for each zip" not in readme
     for name in pictures:
         assert (ROOT / "docs" / name).is_file()
     release_files = [
-        "WhiteCliff-Mac-Apple-silicon.zip",
-        "WhiteCliff-Mac-Intel.zip",
+        "WhiteCliff-Mac.zip",
         "WhiteCliff-Windows.zip",
         "how-to-open.md",
         *pictures,
     ]
-    assert len(release_files) == 13
-    assert len(set(release_files)) == 13
+    assert len(release_files) == 9
+    assert len(set(release_files)) == 9
 
 
 def test_markdown_keeps_unix_line_endings_on_every_computer():

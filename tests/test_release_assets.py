@@ -10,13 +10,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = (
-    "WhiteCliff-Mac-Apple-silicon.zip",
-    "WhiteCliff-Mac-Intel.zip",
+    "WhiteCliff-Mac.zip",
     "WhiteCliff-Windows.zip",
 )
 RELEASE_ASSETS = (
-    "WhiteCliff-Mac-Apple-silicon.zip",
-    "WhiteCliff-Mac-Intel.zip",
+    "WhiteCliff-Mac.zip",
     "WhiteCliff-Windows.zip",
     "SHA256SUMS.txt",
     "how-to-open.md",
@@ -60,8 +58,11 @@ def test_the_five_jobs_publish_plain_names_and_checksums():
     ]
     for name in ASSETS:
         assert name in text
-    assert text.count('pyinstaller==6.22.3') == 3
-    assert text.count("retention-days: 90") == 3
+    assert text.count('pyinstaller==6.22.3') == 2
+    assert text.count("retention-days: 90") == 2
+    assert "target-architecture universal2" in text
+    assert "WhiteCliff-Mac-Apple-silicon.zip" not in text
+    assert "WhiteCliff-Mac-Intel.zip" not in text
     assert text.count("retention-days: 7") == 3
     assert text.count("SHA256SUMS") >= 3
     assert "how-to-open-de.md" not in text
@@ -88,19 +89,22 @@ def _png_text(data: bytes) -> dict[str, str]:
     return found
 
 
-def _picture_steps(text: str) -> list[tuple[str, str]]:
-    steps: list[tuple[str, str]] = []
+def _picture_steps(text: str) -> list[tuple[str, str | None]]:
+    steps: list[tuple[str, str | None]] = []
     lines = text.splitlines()
     index = 0
     while index < len(lines):
         if re.match(r"^\d+\. .+\.$", lines[index]):
             sentence = lines[index]
-            assert sentence.split(". ", 1)[1].count(".") == 1
-            index += 1
-            while index < len(lines) and not lines[index].strip():
-                index += 1
-            assert lines[index].startswith("!["), sentence
-            steps.append((sentence, lines[index]))
+            body = sentence.split(". ", 1)[1].replace(".exe", "")
+            assert body.count(".") == 1
+            image = None
+            look = index + 1
+            while look < len(lines) and not lines[look].strip():
+                look += 1
+            if look < len(lines) and lines[look].startswith("!["):
+                image = lines[look]
+            steps.append((sentence, image))
         index += 1
     return steps
 
@@ -115,6 +119,8 @@ def test_each_open_step_has_one_picture():
     steps = _picture_steps(english)
     assert len(steps) >= 8
     for sentence, image in steps:
+        if image is None:
+            continue
         name = re.search(r"\(([^)]+)\)", image).group(1)
         path = (english_path.parent / name).resolve()
         assert path.is_file(), name
@@ -125,10 +131,42 @@ def test_each_open_step_has_one_picture():
             assert "Screenshot" in image
             assert note == "screenshot"
         assert path.name in download
-    assert sum(1 for _sentence, image in steps if "Screenshot" in image) >= 1
+    assert sum(1 for _sentence, image in steps if image and "Screenshot" in image) >= 1
     for sentence, _image in steps:
         assert sentence in download
     assert "how-to-open-de.md" not in readme
+
+
+def test_the_guide_opens_with_plain_steps():
+    """The steps come first. Checksums wait at the end. The dropped Mac step is gone."""
+    docs = (ROOT / "docs" / "how-to-open.md").read_text(encoding="utf-8")
+    bundled = (ROOT / "src" / "white_cliff" / "data" / "how-to-open.md").read_text(encoding="utf-8")
+    assert docs == bundled
+    body = docs.split("# How to open White Cliff", 1)[1]
+    assert body.lstrip().startswith("The download is not signed.")
+    mac, windows = body.split("## Windows", 1)
+    curious = windows.split("## For the curious", 1)
+    assert len(curious) == 2
+    windows, curious = curious
+    assert "Right-click the zip file, click Extract All, then click Extract." in windows
+    assert "Open the extracted folder and double-click White Cliff.exe." in windows
+    assert windows.index("Right-click the zip file") < windows.index("Open the extracted folder")
+    assert windows.index("Open the extracted folder") < windows.index("Click More info.")
+    assert "Double-click the Windows file shown in the picture." not in docs
+    assert "Right-click White Cliff and click Open." not in docs
+    assert "how-to-mac-open.png" not in docs
+    assert "how-to-windows-file.png" not in docs
+    assert "Open the Apple menu, then System Settings, then Privacy & Security." in mac
+    assert "Scroll to the bottom, click Open Anyway, then type your Mac password." in mac
+    assert "Open White Cliff again." in mac
+    assert mac.index("Click Done, and do not click Move to Trash.") < mac.index("Open the Apple menu")
+    assert "SHA256SUMS.txt" not in mac
+    assert "SHA256SUMS.txt" not in windows
+    live = "The first lookup is the first live one; the app was tested with saved filings."
+    assert curious.strip().endswith(live)
+    assert "For the curious" not in mac
+    for name in ("how-to-mac-open.png", "how-to-windows-file.png", "how-to-files.png"):
+        assert not (ROOT / "docs" / name).exists(), name
 
 
 def test_the_note_names_the_files_and_the_warning_buttons():
@@ -145,11 +183,12 @@ def test_the_note_names_the_files_and_the_warning_buttons():
         "Privacy & Security",
         "open source",
         "SHA256SUMS.txt",
-        "WhiteCliff-Mac-Apple-silicon.zip",
-        "WhiteCliff-Mac-Intel.zip",
+        "WhiteCliff-Mac.zip",
         "WhiteCliff-Windows.zip",
     ):
         assert phrase in docs
+    assert "WhiteCliff-Mac-Apple-silicon.zip" not in docs
+    assert "WhiteCliff-Mac-Intel.zip" not in docs
     assert "White-Cliff-" not in docs
     assert "White-Cliff-Windows.exe" not in docs
     assert re.search(r"(?m)^1\. ", docs)
@@ -192,7 +231,7 @@ def test_the_assembler_writes_the_release_files_and_does_not_publish(tmp_path: P
     downloaded = tmp_path / "ci"
     for name in ASSETS:
         archive = downloaded / name.replace(".zip", "") / name
-        _zip(archive, note, extra)
+        _zip(archive, b"stale guide from the zip\n", extra)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         (archive.parent / "SHA256SUMS").write_text(f"{digest}  {name}\n", encoding="utf-8")
     dest = tmp_path / "release"
@@ -210,9 +249,7 @@ def test_the_assembler_writes_the_release_files_and_does_not_publish(tmp_path: P
     assert names == sorted(list(RELEASE_ASSETS) + images)
     lines = (dest / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
     assert [line.split()[-1] for line in lines] == [
-        "WhiteCliff-Mac-Apple-silicon.zip",
-        "WhiteCliff-Mac-Intel.zip",
-        "WhiteCliff-Windows.zip",
+        *ASSETS,
         "how-to-open.md",
         *images,
     ]
@@ -235,9 +272,75 @@ def test_the_assembler_writes_the_release_files_and_does_not_publish(tmp_path: P
     assert "{version}" not in notes
     assert "How it was checked" not in notes
     assert "how-to-open-de" not in notes
-    for name in RELEASE_ASSETS:
-        if name != "how-to-open.md":
-            assert name in notes
+    assert "SHA256SUMS.txt" in notes
+    assert "WhiteCliff-Windows.zip" in notes
+    assert "WhiteCliff-Mac-Apple-silicon.zip" in notes
+    assert "WhiteCliff-Mac-Intel.zip" in notes
+    assert "WhiteCliff-Mac.zip" not in notes
+
+
+def _packed(stage: Path, dest: Path) -> Path:
+    with zipfile.ZipFile(dest, "w") as archive:
+        for path in sorted(stage.rglob("*")):
+            name = stage.name + "/" + path.relative_to(stage).as_posix()
+            if path.is_dir():
+                archive.writestr(name + "/", b"")
+            else:
+                archive.write(path, name)
+    return dest
+
+
+def test_each_download_keeps_its_own_pictures_under_more(tmp_path: Path):
+    pack = _load("pack_download", ROOT / "scripts" / "pack_download.py")
+    sums = _load("zip_sums", ROOT / "scripts" / "zip_sums.py")
+    guide = ROOT / "docs" / "how-to-open.md"
+    docs = ROOT / "docs"
+    exe = tmp_path / "White Cliff.exe"
+    exe.write_bytes(b"MZ")
+    windows = tmp_path / "WhiteCliff-Windows"
+    pack.pack(windows, exe, "windows", guide, docs)
+    assert sorted(path.name for path in windows.iterdir()) == [
+        "White Cliff.exe",
+        "how-to-open.html",
+        "more",
+    ]
+    assert {path.name for path in (windows / "more").iterdir()} == {
+        "SHA256SUMS.txt",
+        "how-to-app.png",
+        "how-to-windows-more-info.png",
+        "how-to-windows-run.png",
+    }
+    page = (windows / "how-to-open.html").read_text(encoding="utf-8")
+    lowered = page.lower()
+    assert "<script" not in lowered
+    assert "<link" not in lowered
+    assert "http://" not in page and "https://" not in page
+    assert 'src="more/how-to-windows-more-info.png"' in page
+    assert "how-to-mac-" not in page
+    assert "Right-click the zip file, click Extract All, then click Extract." in page
+    assert sums.check_zip(_packed(windows, tmp_path / "WhiteCliff-Windows.zip")) == []
+
+    app = tmp_path / "White Cliff.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "MacOS" / "White Cliff").write_bytes(b"bin")
+    mac = tmp_path / "WhiteCliff-Mac"
+    pack.pack(mac, app, "mac", guide, docs)
+    assert sorted(path.name for path in mac.iterdir()) == ["White Cliff.app", "how-to-open.html", "more"]
+    mac_names = {path.name for path in (mac / "more").iterdir()}
+    assert "how-to-mac-icon.png" in mac_names
+    assert "how-to-windows-more-info.png" not in mac_names
+    mac_page = (mac / "how-to-open.html").read_text(encoding="utf-8")
+    assert 'src="more/how-to-mac-icon.png"' in mac_page
+    assert "how-to-windows-" not in mac_page
+    assert sums.check_zip(_packed(mac, tmp_path / "WhiteCliff-Mac.zip")) == []
+
+
+def test_a_one_chip_program_is_refused():
+    check = _load("check_universal", ROOT / "scripts" / "check_universal.py")
+    both = "Mach-O universal binary with 2 architectures: [x86_64] [arm64]"
+    assert check.arches_ok("x86_64 arm64", both)
+    assert not check.arches_ok("arm64", "Mach-O 64-bit executable arm64")
+    assert not check.arches_ok("x86_64 arm64", "Mach-O 64-bit executable arm64")
 
 
 def test_release_workflow_cannot_create_or_publish():
@@ -478,11 +581,12 @@ def test_the_readme_puts_download_ahead_of_the_developer_commands():
     assert "private page" not in readme
     assert "a page that runs only on this computer" in readme
     for name in (
-        "WhiteCliff-Mac-Apple-silicon.zip",
-        "WhiteCliff-Mac-Intel.zip",
+        "WhiteCliff-Mac.zip",
         "WhiteCliff-Windows.zip",
     ):
         assert name in readme
+    assert "WhiteCliff-Mac-Apple-silicon.zip" not in readme
+    assert "WhiteCliff-Mac-Intel.zip" not in readme
     for old in (
         "White-Cliff-Mac-Apple-silicon.zip",
         "White-Cliff-Mac-Intel.zip",
@@ -496,12 +600,12 @@ def test_how_to_pictures_use_english_and_the_real_file_names():
     assert "Zeichnung" not in source
     assert "Doppelklick" not in source
     assert all(ord(char) < 128 for char in source)
-    for name in (
-        "WhiteCliff-Mac-Apple-silicon.zip",
-        "WhiteCliff-Mac-Intel.zip",
-        "WhiteCliff-Windows.zip",
-    ):
-        assert name in source
+    guide = (ROOT / "docs" / "how-to-open.md").read_text(encoding="utf-8")
+    for name in ("WhiteCliff-Mac.zip", "WhiteCliff-Windows.zip"):
+        assert name in guide
+    assert "how-to-mac-open.png" not in source
+    assert "how-to-windows-file.png" not in source
+    assert "how-to-files.png" not in source
     assert "White-Cliff-" not in source
 
 
@@ -513,9 +617,9 @@ def test_the_rendered_guide_uses_large_type():
     assert "![" not in page
     assert "](" not in page
     lists = re.findall(r"<ol>(.*?)</ol>", page, re.S)
-    assert [len(re.findall(r"<li>", items)) for items in lists] == [6, 4]
-    assert "Unzip the Mac file shown in the picture." in lists[0]
-    assert "Double-click the Windows file shown in the picture." in lists[1]
+    assert [len(re.findall(r"<li>", items)) for items in lists] == [7, 5]
+    assert "Unzip the Mac file." in lists[0]
+    assert "Right-click the zip file, click Extract All, then click Extract." in lists[1]
     source = (ROOT / "scripts" / "render_guides.py").read_text(encoding="utf-8")
     assert all(ord(char) < 128 for char in source)
     assert '<html lang="en">' in page

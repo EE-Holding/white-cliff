@@ -3,9 +3,9 @@
     python scripts/zip_sums.py write FOLDER
     python scripts/zip_sums.py check ZIP
 
-The list names every regular file in the folder except itself, by its path
-inside the folder, with forward slashes. Links inside a Mac app are not files
-and are not listed.
+The list is more/SHA256SUMS.txt. It names every regular file in the folder
+except itself, by its path inside the folder, with forward slashes. Links
+inside a Mac app are not files and are not listed.
 """
 
 from __future__ import annotations
@@ -25,16 +25,19 @@ def _digest(data: bytes) -> str:
 
 def write_sums(folder: Path) -> Path:
     folder = Path(folder)
+    more = folder / "more"
+    more.mkdir(exist_ok=True)
+    listed = f"more/{NAME}"
     entries = []
     for path in folder.rglob("*"):
         if path.is_symlink() or not path.is_file():
             continue
         relative = path.relative_to(folder).as_posix()
-        if relative == NAME:
+        if relative == listed:
             continue
         entries.append((relative, _digest(path.read_bytes())))
     entries.sort()
-    target = folder / NAME
+    target = more / NAME
     with open(target, "w", encoding="ascii", newline="\n") as out:
         for relative, digest in entries:
             out.write(f"{digest}  {relative}\n")
@@ -58,7 +61,10 @@ def check_zip(archive: Path) -> list[str]:
         if len(lists) != 1:
             return [f"expected one {NAME} in {Path(archive).name}, found {len(lists)}"]
         listed_at = lists[0]
-        prefix = listed_at[: -len(NAME)]
+        marker = f"more/{NAME}"
+        if not listed_at.endswith(marker):
+            return [f"{NAME} must be in the more folder, found {listed_at}"]
+        prefix = listed_at[: -len(marker)]
         text = bundle.read(files[listed_at]).decode("ascii")
         listed: dict[str, str] = {}
         for line in text.splitlines():

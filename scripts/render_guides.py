@@ -32,6 +32,7 @@ h2 { font-size: 36px; line-height: 1.25; margin: 36px 0 12px; }
 p { margin: 0 0 18px; }
 ol { margin: 0 0 18px; padding-left: 1.4em; }
 li { margin: 0.35em 0; }
+img { display: block; max-width: 100%; height: auto; margin: 12px 0 0; }
 .review {
   background: #fff4cc;
   border: 3px solid #8a6d00;
@@ -72,6 +73,107 @@ def html_page(text: str) -> str:
     parts.append("</body>")
     parts.append("</html>")
     return "\n".join(parts) + "\n"
+
+
+def open_guide_html(text: str, pictures: set[str], prefix: str = "more/") -> str:
+    """One double-click page. Pictures are relative. Nothing is loaded from the network."""
+    lang = "en"
+    title = "How to open White Cliff"
+    for kind, body in _blocks(text):
+        if kind == "h1":
+            title = str(body)
+            break
+    parts = [
+        "<!DOCTYPE html>",
+        f'<html lang="{lang}">',
+        "<head>",
+        '<meta charset="utf-8">',
+        f"<title>{html.escape(title)}</title>",
+        f"<style>{STYLE}</style>",
+        "</head>",
+        "<body>",
+    ]
+    for kind, body in _shown(text, pictures, prefix):
+        if kind == "h1":
+            parts.append(f"<h1>{html.escape(str(body))}</h1>")
+        elif kind == "h2":
+            parts.append(f"<h2>{html.escape(str(body))}</h2>")
+        elif kind == "ol":
+            items = []
+            for step, image in body:
+                extra = image or ""
+                items.append(f"<li>{html.escape(step)}{extra}</li>")
+            parts.append("<ol>" + "".join(items) + "</ol>")
+        else:
+            marker = ' class="review"' if _review(str(body)) else ""
+            parts.append(f"<p{marker}>{html.escape(str(body))}</p>")
+    parts.append("</body>")
+    parts.append("</html>")
+    page = "\n".join(parts) + "\n"
+    if "<script" in page.lower() or "https://" in page or "http://" in page or "<link" in page.lower():
+        raise ValueError("the guide page must not load anything else")
+    return page
+
+
+def _shown(text: str, pictures: set[str], prefix: str):
+    """The same blocks as the guide, with a picture kept only when this zip has it."""
+    blocks = []
+    paragraph: list[str] = []
+    items: list[tuple[str, str | None]] = []
+
+    def flush_paragraph() -> None:
+        if paragraph:
+            blocks.append(("p", " ".join(paragraph)))
+            paragraph.clear()
+
+    def flush_items() -> None:
+        if items:
+            blocks.append(("ol", list(items)))
+            items.clear()
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            flush_paragraph()
+            continue
+        image = _image_line(line)
+        if image is not None:
+            alt, name = image
+            if items and name in pictures:
+                step, _prior = items[-1]
+                tag = (
+                    f'<img src="{html.escape(prefix + name, quote=True)}" '
+                    f'alt="{html.escape(alt, quote=True)}">'
+                )
+                items[-1] = (step, tag)
+            continue
+        if line.startswith("# "):
+            flush_paragraph()
+            flush_items()
+            blocks.append(("h1", line[2:].strip()))
+            continue
+        if line.startswith("## "):
+            flush_paragraph()
+            flush_items()
+            blocks.append(("h2", line[3:].strip()))
+            continue
+        number, _, rest = line.partition(". ")
+        if number.isdigit() and rest:
+            flush_paragraph()
+            items.append((rest, None))
+            continue
+        flush_items()
+        paragraph.append(line)
+    flush_paragraph()
+    flush_items()
+    return blocks
+
+
+def _image_line(line: str) -> tuple[str, str] | None:
+    if not (line.startswith("![") and "](" in line and line.endswith(")")):
+        return None
+    alt, _, rest = line[2:].partition("](")
+    return alt, rest[:-1]
 
 
 def _review(body: str) -> bool:

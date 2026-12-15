@@ -38,7 +38,7 @@ jobs:
         run: python3 scripts/check_authorship.py --range 6397b468a59a725d727a9b7abf5b3756655fa76f..HEAD
 
   # macos-14 was removed from GitHub Actions on 2026-11-02.
-  # Apple silicon builds run on macos-15. Intel builds run on macos-15-intel.
+  # One Mac zip holds both chips. It is built on macos-15 and smoked again on macos-15-intel.
   package-apple-silicon:
     runs-on: macos-15
     steps:
@@ -55,24 +55,29 @@ jobs:
           path: how-to-open-en.png
           retention-days: 7
           if-no-files-found: error
-      - name: Install
-        run: python -m pip install . "pyinstaller==6.22.3"
+      - name: Install universal2 Python
+        run: |
+          python -m pip install .
+          curl -fsSL -o "$RUNNER_TEMP/python.pkg" "https://www.python.org/ftp/python/3.12.8/python-3.12.8-macos11.pkg"
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          PY=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+          lipo -archs "$PY" | grep x86_64
+          lipo -archs "$PY" | grep arm64
+          "$PY" -m pip install . "pyinstaller==6.22.3"
       - name: Build
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --name "White Cliff" \
+          PY=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+          "$PY" -m PyInstaller --noconfirm --clean --windowed --target-architecture universal2 --name "White Cliff" \
             --collect-submodules white_cliff --collect-data white_cliff --collect-data certifi \
             scripts/desktop_entry.py
-          stage="WhiteCliff-Mac-Apple-silicon"
-          mkdir -p "$stage"
-          cp -R "dist/White Cliff.app" "$stage/"
-          cp docs/how-to-open.md "$stage/how-to-open.md"
-          cp docs/how-to-*.png "$stage/"
-          python3 scripts/zip_sums.py write "$stage"
+          "$PY" scripts/check_universal.py "dist/White Cliff.app"
+          stage="WhiteCliff-Mac"
+          "$PY" scripts/pack_download.py --stage "$stage" --program "dist/White Cliff.app" --system mac --guide docs/how-to-open.md --docs docs
           ditto -c -k --keepParent "$stage" "$stage.zip"
-          python3 scripts/zip_sums.py check "$stage.zip"
+          "$PY" scripts/zip_sums.py check "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: No German in the download
-        run: python3 scripts/scan_german.py "$(ls WhiteCliff-Mac-*.zip)"
+        run: python3 scripts/scan_german.py WhiteCliff-Mac.zip
       - name: Show the old certificate failure
         run: |
           saved_file="${SSL_CERT_FILE-}"
@@ -105,13 +110,14 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: WhiteCliff-Mac-Apple-silicon
+          name: WhiteCliff-Mac
           path: |
-            WhiteCliff-Mac-Apple-silicon.zip
+            WhiteCliff-Mac.zip
             SHA256SUMS
           retention-days: 90
 
   package-intel-mac:
+    needs: package-apple-silicon
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -119,33 +125,17 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: python -m pip install . "pyinstaller==6.22.3"
-      - name: Build
+        run: python -m pip install .
+      - name: Download the Mac zip
+        uses: actions/download-artifact@v4
+        with:
+          name: WhiteCliff-Mac
+          path: downloaded
+      - name: Check both chips
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --name "White Cliff" \
-            --collect-submodules white_cliff --collect-data white_cliff --collect-data certifi \
-            scripts/desktop_entry.py
-          stage="WhiteCliff-Mac-Intel"
-          mkdir -p "$stage"
-          cp -R "dist/White Cliff.app" "$stage/"
-          cp docs/how-to-open.md "$stage/how-to-open.md"
-          cp docs/how-to-*.png "$stage/"
-          python3 scripts/zip_sums.py write "$stage"
-          ditto -c -k --keepParent "$stage" "$stage.zip"
-          python3 scripts/zip_sums.py check "$stage.zip"
-          shasum -a 256 "$stage.zip" > SHA256SUMS
-      - name: No German in the download
-        run: python3 scripts/scan_german.py "$(ls WhiteCliff-Mac-*.zip)"
-      - name: Show the old certificate failure
-        run: |
-          saved_file="${SSL_CERT_FILE-}"
-          saved_dir="${SSL_CERT_DIR-}"
-          unset SSL_CERT_FILE
-          unset SSL_CERT_DIR
-          unset REQUESTS_CA_BUNDLE
-          unset CURL_CA_BUNDLE
-          python3 -c 'import ssl; print(ssl.get_default_verify_paths())'
-          python3 scripts/prove_old_tls.py "$saved_file" "$saved_dir"
+          unzip -q downloaded/WhiteCliff-Mac.zip
+          python3 scripts/check_universal.py "WhiteCliff-Mac/White Cliff.app"
+          python3 scripts/scan_german.py downloaded/WhiteCliff-Mac.zip
       - name: Smoke
         timeout-minutes: 12
         run: |
@@ -153,12 +143,12 @@ jobs:
           unset SSL_CERT_DIR
           unset REQUESTS_CA_BUNDLE
           unset CURL_CA_BUNDLE
-          python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_mac.py "WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
       - name: Start and quit
         timeout-minutes: 8
         run: |
-          python3 scripts/smoke_quit.py "dist/White Cliff.app/Contents/MacOS/White Cliff"
-          python3 scripts/smoke_quit.py --open-app "dist/White Cliff.app"
+          python3 scripts/smoke_quit.py "WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_quit.py --open-app "WhiteCliff-Mac/White Cliff.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -166,13 +156,6 @@ jobs:
           path: smoke-*.png
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WhiteCliff-Mac-Intel
-          path: |
-            WhiteCliff-Mac-Intel.zip
-            SHA256SUMS
-          retention-days: 90
 
   package-windows:
     runs-on: windows-latest
@@ -187,14 +170,9 @@ jobs:
         shell: pwsh
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name "White Cliff" --collect-submodules white_cliff --collect-data white_cliff --collect-data certifi scripts/desktop_entry.py
-          $stage = "WhiteCliff-Windows"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "dist/White Cliff.exe" (Join-Path $stage "White Cliff.exe")
-          Copy-Item "docs/how-to-open.md" (Join-Path $stage "how-to-open.md")
-          Copy-Item "docs/how-to-*.png" $stage
-          python scripts/zip_sums.py write $stage
+          python scripts/pack_download.py --stage WhiteCliff-Windows --program "dist/White Cliff.exe" --system windows --guide docs/how-to-open.md --docs docs
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive -Path $stage -DestinationPath "WhiteCliff-Windows.zip"
+          Compress-Archive -Path WhiteCliff-Windows -DestinationPath "WhiteCliff-Windows.zip"
           python scripts/zip_sums.py check "WhiteCliff-Windows.zip"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $hash = (Get-FileHash "WhiteCliff-Windows.zip" -Algorithm SHA256).Hash.ToLower()

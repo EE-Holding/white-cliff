@@ -36,18 +36,15 @@ jobs:
             echo "CI artifacts for $sha are missing or expired" >&2
             exit 1
           fi
-          if ! gh run download "$run_id" --name WhiteCliff-Mac-Apple-silicon --dir apple \
-            || ! gh run download "$run_id" --name WhiteCliff-Mac-Intel --dir intel \
+          if ! gh run download "$run_id" --name WhiteCliff-Mac --dir mac \
             || ! gh run download "$run_id" --name WhiteCliff-Windows --dir windows; then
             echo "CI artifacts for $sha are missing or expired" >&2
             exit 1
           fi
-          cp apple/WhiteCliff-Mac-Apple-silicon.zip WhiteCliff-Mac-Apple-silicon.zip
-          cp intel/WhiteCliff-Mac-Intel.zip WhiteCliff-Mac-Intel.zip
+          cp mac/WhiteCliff-Mac.zip WhiteCliff-Mac.zip
           cp windows/WhiteCliff-Windows.zip WhiteCliff-Windows.zip
           for name in \
-            WhiteCliff-Mac-Apple-silicon.zip \
-            WhiteCliff-Mac-Intel.zip \
+            WhiteCliff-Mac.zip \
             WhiteCliff-Windows.zip
           do
             if [ ! -s "$name" ]; then
@@ -58,8 +55,7 @@ jobs:
           cp docs/how-to-open.md how-to-open.md
           cp docs/how-to-*.png .
           files=(
-            WhiteCliff-Mac-Apple-silicon.zip
-            WhiteCliff-Mac-Intel.zip
+            WhiteCliff-Mac.zip
             WhiteCliff-Windows.zip
             how-to-open.md
           )

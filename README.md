@@ -8,17 +8,13 @@ The latest files are on this page:
 
 https://github.com/EE-Holding/white-cliff/releases/latest
 
-Pick the file for the computer. A Mac with an Apple chip uses WhiteCliff-Mac-Apple-silicon.zip. An older Mac with an Intel chip uses WhiteCliff-Mac-Intel.zip. A Windows computer uses WhiteCliff-Windows.zip.
+Pick the file for the computer. A Mac uses WhiteCliff-Mac.zip. A Windows computer uses WhiteCliff-Windows.zip.
 
-The file is not signed. The computer shows a warning before it opens. Each step has one picture. A yellow box means the picture is a drawing, not a screenshot. The same steps are in [how to open the program](docs/how-to-open.md).
-
-SHA256SUMS.txt is a separate download on the release page, next to the zips. It lists all 13 release files: the three zips, how-to-open.md and the nine how-to pictures. Each zip also holds its own SHA256SUMS.txt, which lists one long number for each file in the folder. Anyone can check that their download matches those numbers.
+The file is not signed. The computer shows a warning before it opens. Some steps have a picture. A yellow box means the picture is a drawing, not a screenshot. The same steps are in [how to open the program](docs/how-to-open.md).
 
 ### Mac
 
-1. Unzip the Mac file shown in the picture.
-
-![Drawing, not a screenshot: the file names.](docs/how-to-files.png)
+1. Unzip the Mac file.
 
 2. Double-click White Cliff.
 
@@ -28,35 +24,39 @@ SHA256SUMS.txt is a separate download on the release page, next to the zips. It 
 
 ![Drawing, not a screenshot: the Mac message, with Done marked.](docs/how-to-mac-warning.png)
 
-4. Right-click White Cliff and click Open.
+4. Open the Apple menu, then System Settings, then Privacy & Security.
 
-![Drawing, not a screenshot: the Open command.](docs/how-to-mac-open.png)
-
-5. Click Privacy & Security, then click Open Anyway.
+5. Scroll to the bottom, click Open Anyway, then type your Mac password.
 
 ![Drawing, not a screenshot: Privacy & Security, with Open Anyway marked.](docs/how-to-mac-settings.png)
 
-6. The browser shows a page that runs only on this computer.
+6. Open White Cliff again.
+
+7. The browser shows a page that runs only on this computer.
 
 ![Screenshot from the Mac build: a page that runs only on this computer.](docs/how-to-app.png)
 
 ### Windows
 
-1. Double-click the Windows file shown in the picture.
+1. Right-click the zip file, click Extract All, then click Extract.
 
-![Drawing, not a screenshot: the Windows file.](docs/how-to-windows-file.png)
+2. Open the extracted folder and double-click White Cliff.exe.
 
-2. Click More info.
+3. Click More info.
 
 ![Drawing, not a screenshot: the Windows message, with More info marked.](docs/how-to-windows-more-info.png)
 
-3. Click Run anyway.
+4. Click Run anyway.
 
 ![Drawing, not a screenshot: the Windows message, with Run anyway marked.](docs/how-to-windows-run.png)
 
-4. The browser shows a page that runs only on this computer.
+5. The browser shows a page that runs only on this computer.
 
 ![Screenshot taken on a Mac: the same page opens on Windows.](docs/how-to-app.png)
+
+### For the curious
+
+SHA256SUMS.txt is a separate download on the release page, next to the zips. It lists all 9 release files: the two zips, how-to-open.md and the six how-to pictures. Each zip also holds its own SHA256SUMS.txt, which lists one long number for each file in the folder. It is in the more folder. Anyone can check that their download matches those numbers.
 
 white-cliff explains a public company filing in plain language. It reads the inline XBRL figures in a US EDGAR annual report or quarterly report and shows revenue, margins, cash flow, debt, and share count. Every figure points back to the filing. The tool does not recommend buying, selling, or holding any security.
 

@@ -17,8 +17,7 @@ import zipfile
 from pathlib import Path
 
 CI_ZIPS = (
-    "WhiteCliff-Mac-Apple-silicon.zip",
-    "WhiteCliff-Mac-Intel.zip",
+    "WhiteCliff-Mac.zip",
     "WhiteCliff-Windows.zip",
 )
 
@@ -49,14 +48,6 @@ def _check(archive: Path) -> str:
     return digest
 
 
-def _named(archive: Path, filename: str) -> bytes:
-    with zipfile.ZipFile(archive) as zipped:
-        for name in zipped.namelist():
-            if Path(name).name == filename:
-                return zipped.read(name)
-    raise AssembleError(f"{filename} was not in the zip")
-
-
 def assemble(downloaded: Path, dest: Path, *, version: str, date: str, template: Path) -> None:
     if not version.strip() or not date.strip():
         raise AssembleError("the version and the date are empty")
@@ -69,33 +60,37 @@ def assemble(downloaded: Path, dest: Path, *, version: str, date: str, template:
         raise AssembleError("the notes file is missing")
     dest.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    first = checked[0]
     for archive in checked:
         target = dest / archive.name
         target.write_bytes(archive.read_bytes())
         written.append(target)
+    guide = template.parent / "how-to-open.md"
+    if not guide.is_file():
+        raise AssembleError("the guide is missing")
     note = dest / "how-to-open.md"
-    note.write_bytes(_named(first, "how-to-open.md"))
+    note.write_bytes(guide.read_bytes())
     written.append(note)
-    with zipfile.ZipFile(first) as zipped:
-        pictures = sorted(
-            name
-            for name in zipped.namelist()
-            if Path(name).name.startswith("how-to-")
-            and Path(name).name.endswith(".png")
-            and not Path(name).name.startswith("how-to-de-")
-        )
-        if not pictures:
-            raise AssembleError("the open guide pictures were not in the zip")
-        seen: set[str] = set()
-        for name in pictures:
-            filename = Path(name).name
-            if filename in seen:
-                continue
-            seen.add(filename)
-            target = dest / filename
-            target.write_bytes(zipped.read(name))
-            written.append(target)
+    pictures: dict[str, bytes] = {}
+    for archive in checked:
+        with zipfile.ZipFile(archive) as zipped:
+            for name in zipped.namelist():
+                filename = Path(name).name
+                if not filename.startswith("how-to-") or not filename.endswith(".png"):
+                    continue
+                if filename.startswith("how-to-de-"):
+                    continue
+                data = zipped.read(name)
+                prior = pictures.get(filename)
+                if prior is None:
+                    pictures[filename] = data
+                elif prior != data:
+                    raise AssembleError(f"{filename} differs between zips")
+    if not pictures:
+        raise AssembleError("the open guide pictures were not in the zip")
+    for filename in sorted(pictures):
+        target = dest / filename
+        target.write_bytes(pictures[filename])
+        written.append(target)
     lines = [
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
         for path in written

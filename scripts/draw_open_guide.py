@@ -42,15 +42,6 @@ def page(body: str) -> str:
 
 
 PAGES = {
-    "how-to-files.png": page(
-        "<h2>Which file</h2>"
-        "<p class='file'>WhiteCliff-Mac-Apple-silicon.zip</p>"
-        "<p>Apple chip</p>"
-        "<p class='file'>WhiteCliff-Mac-Intel.zip</p>"
-        "<p>Older Intel Mac</p>"
-        "<p class='file'>WhiteCliff-Windows.zip</p>"
-        "<p>Windows</p>"
-    ),
     "how-to-mac-icon.png": page(
         "<h2>White Cliff</h2>"
         "<p class='file'>White Cliff</p>"
@@ -62,21 +53,11 @@ PAGES = {
         "<p><span class='button mark'>Done</span> <span class='button'>Move to Trash</span></p>"
         "<p class='arrow'>Click Done. Do not click Move to Trash.</p>"
     ),
-    "how-to-mac-open.png": page(
-        "<h2>Right-click White Cliff</h2>"
-        "<p class='file'>Open</p>"
-        "<p class='arrow'>Click Open.</p>"
-    ),
     "how-to-mac-settings.png": page(
         "<h2>System Settings</h2>"
         "<p>Privacy &amp; Security</p>"
         "<p><span class='button mark'>Open Anyway</span></p>"
         "<p class='arrow'>Click Open Anyway.</p>"
-    ),
-    "how-to-windows-file.png": page(
-        "<h2>Windows</h2>"
-        "<p class='file'>WhiteCliff-Windows.zip</p>"
-        "<p class='arrow'>Double-click this.</p>"
     ),
     "how-to-windows-more-info.png": page(
         "<h2>Windows protected your PC</h2>"

@@ -29,9 +29,16 @@ def test_both_mac_jobs_smoke_the_built_binary():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     jobs = workflow.split("package-windows", 1)[0]
     silicon, intel = jobs.split("package-intel-mac", 1)
+    assert silicon.index("PyInstaller") < silicon.index("scripts/smoke_mac.py")
+    assert "target-architecture universal2" in silicon
+    assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in silicon
+    assert "PyInstaller" not in intel
+    assert "scripts/check_universal.py" in intel
+    assert (
+        'python3 scripts/smoke_mac.py "WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"'
+        in intel
+    )
     for job in (silicon, intel):
-        assert job.index("PyInstaller") < job.index("scripts/smoke_mac.py")
-        assert 'python3 scripts/smoke_mac.py "dist/White Cliff.app/Contents/MacOS/White Cliff"' in job
         assert "if: always()" in job
         assert "smoke-*.png" in job
     driver = (ROOT / "scripts" / "smoke_mac.py").read_text(encoding="utf-8")
