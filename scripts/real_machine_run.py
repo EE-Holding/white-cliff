@@ -555,6 +555,20 @@ def windows_block_reason(facts: dict) -> str:
     )
 
 
+def seal_is_broken(spctl: str, dialog: str) -> bool:
+    """A person cannot get past a bundle whose seal was modified. Open Anyway does not apply."""
+    text = f"{spctl}\n{dialog}".lower()
+    return any(word in text for word in ("invalid", "modified", "damaged"))
+
+
+def mac_dialog_text() -> str:
+    _rc, out = run(
+        ["osascript", "-e", 'tell application "System Events" to get value of static text of every window of every process'],
+        15,
+    )
+    return out or ""
+
+
 def double_click(target: Path) -> str:
     """What a double-click does. Returns at once; whether the app really started is wait_port's job."""
     if MAC:
@@ -590,11 +604,22 @@ def open_like_a_person(target: Path, tag: str, facts: dict, run_info: dict) -> i
         record(f"{tag}: open with download mark", "PASS", f"app started on its own (port {port}); no Gatekeeper/SmartScreen stop on this runner")
         return port
     took = screenshot(shot)  # at the moment of the block, before anything is killed or changed
+    dialog = mac_dialog_text() if MAC else ""
     if MAC:
-        reason = f"Gatekeeper: spctl {facts.get('spctl', '?')[:120]!r}, app did not open in {STEP_TIMEOUT:.0f} s"
+        reason = f"Gatekeeper: spctl {facts.get('spctl', '?')[:300]!r}, app did not open in {STEP_TIMEOUT:.0f} s"
     else:
         reason = windows_block_reason(facts)
     run_info.update(first_run_blocked=True, block_reason=reason, block_screenshot=shot.name if took else None)
+    if seal_is_broken(str(facts.get("spctl", "")), dialog or reason):
+        run_info["damaged"] = True
+        run_info["result"] = "FAIL"
+        record(
+            f"{tag}: open with download mark",
+            "FAIL",
+            reason + (f"; dialog {dialog[:200]}" if dialog else "") + (f"; screenshot {shot.name}" if took else ""),
+        )
+        cleanup_processes(f"{tag} after a damaged bundle")
+        return None
     record(f"{tag}: open with download mark", "BLOCKED", reason + (f"; screenshot {shot.name}" if took else "; no screenshot could be taken"))
     if MAC:
         step(sh(["log", "show", "--last", "3m", "--predicate", "subsystem == 'com.apple.syspolicy' OR process == 'syspolicyd'", "--style", "compact"], 60)[-3000:])
@@ -685,7 +710,10 @@ def one_run(zip_path: Path, tag: str) -> dict:
         target, facts = unzip(zip_path, WORK / f"unzipped-{tag}")
         port = open_like_a_person(target, tag, facts, run_info)
         if not port:
-            run_info["result"] = "BLOCKED" if run_info.get("first_run_blocked") else "FAIL"
+            if run_info.get("damaged"):
+                run_info["result"] = "FAIL"
+            else:
+                run_info["result"] = "BLOCKED" if run_info.get("first_run_blocked") else "FAIL"
             return run_info
         result = explain_in_browser(tag, port, out, run_info)
         if result is None:

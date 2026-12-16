@@ -117,3 +117,25 @@ def test_the_artifact_zip_redirect_is_followed_without_the_token(monkeypatch):
         assert secret not in json.dumps(seen["blob_host"])
     finally:
         server.shutdown()
+
+
+def test_a_damaged_bundle_fails_and_the_stand_in_does_not_run(tmp_path, monkeypatch):
+    script = _script()
+    script.MAC = True
+    script.OUT = tmp_path
+    script.SUMMARY["steps"] = []
+    stood_in = []
+    monkeypatch.setattr(script, "double_click", lambda target: "open")
+    monkeypatch.setattr(script, "wait_port", lambda limit: None)
+    monkeypatch.setattr(script, "screenshot", lambda path: False)
+    monkeypatch.setattr(script, "mac_dialog_text", lambda: '"White Cliff" is damaged and can\'t be opened.')
+    monkeypatch.setattr(script, "stand_in", lambda *args: stood_in.append(args) or "no")
+    monkeypatch.setattr(script, "cleanup_processes", lambda why: None)
+    info = {}
+    port = script.open_like_a_person(tmp_path / "White Cliff.app", "run-1", {"spctl": "rejected"}, info)
+    assert port is None
+    assert info["result"] == "FAIL"
+    assert info["damaged"] is True
+    assert stood_in == []
+    assert script.seal_is_broken("rejected", "") is False
+    assert script.seal_is_broken("invalid resource directory (directory or signature have been modified)", "") is True
