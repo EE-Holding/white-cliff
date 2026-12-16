@@ -27,11 +27,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # This push checks CI run 49696883021. The next commit puts the release zips back.
+          # A ci.yml run publishes one universal Mac zip. A release still has one zip per chip.
           - os: macos-15
-            asset: WhiteCliff-Mac.zip
+            asset: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_run_id != '' && 'WhiteCliff-Mac.zip' || 'WhiteCliff-Mac-Apple-silicon.zip' }}
           - os: macos-15-intel
-            asset: WhiteCliff-Mac.zip
+            asset: ${{ github.event_name == 'workflow_dispatch' && inputs.ci_run_id != '' && 'WhiteCliff-Mac.zip' || 'WhiteCliff-Mac-Intel.zip' }}
           - os: windows-latest
             asset: WhiteCliff-Windows.zip
     runs-on: ${{ matrix.os }}
@@ -40,7 +40,7 @@ jobs:
       WC_TEST_NAME: ${{ vars.WC_TEST_NAME }}
       WC_TEST_EMAIL: ${{ vars.WC_TEST_EMAIL }}
       RELEASE_TAG: ${{ inputs.tag || 'v0.1.0' }}
-      CI_RUN_ID: ${{ inputs.ci_run_id || '49696883021' }}
+      CI_RUN_ID: ${{ inputs.ci_run_id }}
       GITHUB_TOKEN: ${{ github.token }}
       ASSET: ${{ matrix.asset }}
     steps:
