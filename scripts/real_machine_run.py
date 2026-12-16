@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -309,6 +310,38 @@ def _choose_artifact(artifacts: list, asset: str) -> dict | None:
     return None
 
 
+class _DropAuthOnOtherHost(urllib.request.HTTPRedirectHandler):
+    """Follow the artifact redirect, but do not send the API token to the blob host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        old = urllib.parse.urlparse(req.full_url).hostname
+        host = urllib.parse.urlparse(new.full_url).hostname
+        if old != host:
+            for key in list(new.headers):
+                if key.lower() == "authorization":
+                    del new.headers[key]
+            for key in list(getattr(new, "unredirected_hdrs", {})):
+                if key.lower() == "authorization":
+                    del new.unredirected_hdrs[key]
+        return new
+
+
+def _http_note(exc: urllib.error.HTTPError, url: str) -> str:
+    failed = getattr(exc, "url", None) or url
+    host = urllib.parse.urlparse(str(failed)).hostname or "unknown"
+    return f"HTTP {exc.code} from {host}"
+
+
+def _safe_detail(exc: BaseException) -> str:
+    text = str(exc)
+    if isinstance(exc, RuntimeError) and text.startswith("HTTP ") and "://" not in text and "Bearer" not in text:
+        return text
+    return type(exc).__name__
+
+
 def _github(url: str) -> bytes:
     token = os.environ.get("GITHUB_TOKEN", "")
     if not token:
@@ -322,8 +355,12 @@ def _github(url: str) -> bytes:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(request, timeout=STEP_TIMEOUT) as response:
-        return response.read()
+    opener = urllib.request.build_opener(_DropAuthOnOtherHost)
+    try:
+        with opener.open(request, timeout=STEP_TIMEOUT) as response:
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(_http_note(exc, url)) from None
 
 
 def download_ci() -> Path | None:
@@ -333,7 +370,7 @@ def download_ci() -> Path | None:
     try:
         payload = json.loads(_github(api).decode("utf-8"))
     except Exception as exc:
-        record("download CI artifacts", "FAIL", type(exc).__name__)
+        record("download CI artifacts", "FAIL", _safe_detail(exc))
         return None
     artifacts = payload.get("artifacts") or []
     chosen = _choose_artifact(artifacts, ASSET)
@@ -345,7 +382,7 @@ def download_ci() -> Path | None:
     try:
         blob = _github(str(chosen.get("archive_download_url", "")))
     except Exception as exc:
-        record("download CI artifacts", "FAIL", type(exc).__name__)
+        record("download CI artifacts", "FAIL", _safe_detail(exc))
         return None
     archive = WORK / "ci-artifact.zip"
     archive.write_bytes(blob)
