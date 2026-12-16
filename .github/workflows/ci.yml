@@ -74,8 +74,11 @@ jobs:
           "$PY" scripts/check_universal.py "dist/White Cliff.app"
           stage="WhiteCliff-Mac"
           "$PY" scripts/pack_download.py --stage "$stage" --program "dist/White Cliff.app" --system mac --guide docs/how-to-open.md --docs docs
-          ditto -c -k "$stage" "$stage.zip"
+          "$PY" scripts/mac_starting_page.py --sign "$stage/White Cliff.app"
+          "$PY" scripts/zip_sums.py write "$stage"
+          ditto -c -k --keepParent "$stage" "$stage.zip"
           "$PY" scripts/zip_sums.py check "$stage.zip"
+          "$PY" scripts/check_mac_signature.py "$stage.zip"
           shasum -a 256 "$stage.zip" > SHA256SUMS
       - name: Time a Finder open
         timeout-minutes: 15
@@ -142,11 +145,12 @@ jobs:
           rm -rf extracted
           mkdir extracted
           ditto -x -k downloaded/WhiteCliff-Mac.zip extracted
-          python3 scripts/check_universal.py "extracted/White Cliff.app"
+          python3 scripts/check_universal.py "extracted/WhiteCliff-Mac/White Cliff.app"
+          python3 scripts/check_mac_signature.py "extracted/WhiteCliff-Mac/White Cliff.app"
           python3 scripts/scan_german.py downloaded/WhiteCliff-Mac.zip
       - name: Time a Finder open
         timeout-minutes: 15
-        run: python3 scripts/time_finder_open.py "extracted/White Cliff.app"
+        run: python3 scripts/time_finder_open.py "extracted/WhiteCliff-Mac/White Cliff.app"
       - name: Smoke
         timeout-minutes: 12
         run: |
@@ -154,12 +158,12 @@ jobs:
           unset SSL_CERT_DIR
           unset REQUESTS_CA_BUNDLE
           unset CURL_CA_BUNDLE
-          python3 scripts/smoke_mac.py "extracted/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_mac.py "extracted/WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
       - name: Start and quit
         timeout-minutes: 8
         run: |
-          python3 scripts/smoke_quit.py "extracted/White Cliff.app/Contents/MacOS/White Cliff"
-          python3 scripts/smoke_quit.py --open-app "extracted/White Cliff.app"
+          python3 scripts/smoke_quit.py "extracted/WhiteCliff-Mac/White Cliff.app/Contents/MacOS/White Cliff"
+          python3 scripts/smoke_quit.py --open-app "extracted/WhiteCliff-Mac/White Cliff.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

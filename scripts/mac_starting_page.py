@@ -128,16 +128,14 @@ def _compile_stub(path: Path) -> bool:
         out.unlink(missing_ok=True)
 
 
-def _sign(app: Path, launcher: Path) -> None:
+def sign_bundle(app: Path) -> None:
+    """Ad-hoc sign the whole bundle. Call this after every file inside it is in place."""
     if sys.platform != "darwin":
         return
     tool = shutil.which("codesign")
     if tool is None:
-        return
-    kind = launcher.read_bytes()[:4]
-    if kind.startswith(b"#!"):
-        return
-    subprocess.run([tool, "--force", "--sign", "-", str(app)], check=True)
+        raise SystemExit("the signing tool is missing")
+    subprocess.run([tool, "--force", "--deep", "--sign", "-", str(app)], check=True)
 
 
 def install(app: Path) -> None:
@@ -158,11 +156,14 @@ def install(app: Path) -> None:
             raise SystemExit("the starting page program did not build")
     else:
         _compile_stub(launcher)
-    _sign(app, launcher)
+    sign_bundle(app)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) == 2 and args[0] == "--sign":
+        sign_bundle(Path(args[1]))
+        return 0
     if len(args) != 1:
         print("usage: mac_starting_page.py APP", file=sys.stderr)
         return 2

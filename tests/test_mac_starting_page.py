@@ -38,6 +38,32 @@ def test_the_mac_app_shows_the_starting_line_before_the_program(tmp_path):
     assert (macos / "white-cliff-bin").read_bytes() == original
 
 
+def test_the_bundle_is_signed_only_after_its_files_are_in_place(tmp_path, monkeypatch):
+    app = tmp_path / "White Cliff.app"
+    macos = app / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    (macos / "White Cliff").write_bytes(b"\xcf\xfa\xed\xfe program")
+    module = _load("mac_starting_page_sign", ROOT / "scripts" / "mac_starting_page.py")
+    monkeypatch.setattr(module.sys, "platform", "darwin")
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/codesign" if name == "codesign" else None)
+
+    def compiled(path):
+        path.write_bytes(b"\xca\xfe\xba\xbe stub")
+        return True
+
+    monkeypatch.setattr(module, "_compile_stub", compiled)
+    calls = []
+
+    def fake_run(cmd, check):
+        calls.append(list(cmd))
+        assert (app / "Contents" / "Resources" / "starting.html").is_file()
+        assert (macos / "white-cliff-bin").is_file()
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    module.install(app)
+    assert calls == [["/usr/bin/codesign", "--force", "--deep", "--sign", "-", str(app)]]
+
+
 def test_startup_marks_land_in_a_timing_file(tmp_path, monkeypatch):
     phase = tmp_path / "phases"
     monkeypatch.setenv("WC_PHASE_LOG", str(phase))
@@ -54,3 +80,13 @@ def test_startup_marks_land_in_a_timing_file(tmp_path, monkeypatch):
     assert "phase python " in logged
     assert "phase calling-main " in logged
     assert "T" in logged and "Z" in logged
+
+
+def test_a_rejected_adhoc_signature_is_not_a_damaged_bundle():
+    checker = _load("check_mac_signature", ROOT / "scripts" / "check_mac_signature.py")
+    assert checker.broken_words("rejected\nsource=no usable signature") == []
+    assert checker.broken_words("invalid resource directory (directory or signature have been modified)") == [
+        "invalid",
+        "modified",
+    ]
+    assert "damaged" in checker.broken_words('"White Cliff" is damaged and can\'t be opened.')
