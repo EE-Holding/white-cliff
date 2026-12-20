@@ -16,6 +16,9 @@ from white_cliff.desktop_copy import (
     ENTER_BOTH,
     FILING_LIST,
     FINDING,
+    HOME_EXAMPLES,
+    HOME_HEADING,
+    HOME_LEAD,
     LOOKING,
     QUIT,
     QUIT_AGAIN,
@@ -167,8 +170,13 @@ def _shell(
         f"{search}"
         f"{_quit_control(token) if live else ''}</div>\n"
         "<style>\n"
-        ":root { --bg: #ffffff; --ink: #1d1d1f; --ink-2: #3a3a3c; --ink-3: #555559; "
-        "--accent: #0a4b8f; --line: #86868b; --hairline: #e6e6e8; --panel: #f5f5f7; "
+        ":root { --bg: #ffffff; --panel: #f5f5f7; --card: #ffffff; --ink: #1d1d1f; "
+        "--ink-2: #3a3a3c; --ink-3: #555559; --accent: #0a4b8f; --accent-soft: #edf3fa; "
+        "--line: #86868b; --hairline: #e5e5ea; --pill-bg: #eef0f3; --pill-border: #d2d6dc; "
+        "--pill-ink: #1d1d1f; --bar-1: #0a4b8f; --bar-2: #4b6b8a; --bar-3: #8c9baa; "
+        "--radius-card: 16px; --radius-control: 10px; "
+        "--motion: 200ms cubic-bezier(0.2, 0, 0, 1); "
+        "--font: -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif; "
         "--btn-busy: #3a3a3c; --on-btn: #ffffff; "
         "--s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; "
         "--s7: 48px; --s8: 64px; "
@@ -179,11 +187,25 @@ def _shell(
         "--ease-accel: cubic-bezier(0.3, 0, 0.8, 0.15); }\n"
         "html { box-sizing: border-box; }\n"
         "*, *::before, *::after { box-sizing: inherit; }\n"
-        "body { margin: 0; background: #f5f5f7; color: var(--ink); "
-        'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; '
-        "font-size: 21px; line-height: 32px; }\n"
-        ".disclaimer, .top, .column { max-width: 1160px; margin-left: auto; margin-right: auto; "
-        "padding-left: 32px; padding-right: 32px; }\n"
+        "body { margin: 0; background: var(--bg); color: var(--ink); "
+        "font-family: var(--font); "
+        "font-size: 18px; line-height: 1.55; font-variant-numeric: tabular-nums; }\n"
+        ".disclaimer, .top, .column { max-width: 760px; margin-left: auto; margin-right: auto; "
+        "padding-left: 20px; padding-right: 20px; }\n"
+        ".top { position: sticky; top: 0; background: var(--bg); z-index: 2; "
+        "border-bottom: 1px solid var(--hairline); }\n"
+        ".pill { display: inline-block; margin-left: 8px; padding: 2px 8px; "
+        "background: var(--pill-bg); border: 1px solid var(--pill-border); "
+        "color: var(--pill-ink); border-radius: 999px; font-size: 14px; }\n"
+        ".basis, .subtitle, .term { color: var(--ink-3); font-size: 16px; }\n"
+        ".metric, .snapshot, .pillar { background: var(--card); border: 1px solid var(--hairline); "
+        "border-radius: var(--radius-card); padding: 16px; margin: 16px 0; }\n"
+        "details.how, details.more { margin-top: 8px; }\n"
+        "details.how[open], details.more[open] { transition: opacity var(--motion); }\n"
+        ".chart-svg { width: 100%; height: auto; }\n"
+        ".home-lead { font-size: 18px; line-height: 1.55; }\n"
+        ".examples { display: flex; flex-wrap: wrap; gap: 8px; }\n"
+        ".examples button { width: auto; margin-top: 0; }\n"
         ".disclaimer { margin-top: 0; margin-bottom: 0; margin-left: auto; margin-right: auto; "
         "padding-top: 40px; color: var(--ink-2); "
         "font-size: 18px; line-height: 27px; }\n"
@@ -412,7 +434,7 @@ def _shell(
         "  .done-fill { opacity: 1; animation: none; }\n"
         "  .step-label { transition: none; }\n"
         "}\n"
-        "table.print-sheet { display: block; width: 100%; max-width: 1160px; "
+        "table.print-sheet { display: block; width: 100%; max-width: 760px; "
         "margin-left: auto; margin-right: auto; "
         "border-collapse: collapse; border-spacing: 0; }\n"
         "table.print-sheet > tbody { display: grid; grid-template-columns: 1fr 1fr; "
@@ -457,7 +479,7 @@ def _shell(
         "  .print-head .disclaimer:has(+ .disclaimer) { padding-bottom: 0; margin-bottom: 0; }\n"
         "  .print-head .disclaimer + .disclaimer { margin-top: 0; padding-top: 0; }\n"
         "  .sources li { break-inside: avoid; page-break-inside: avoid; }\n"
-        "  article.card { break-inside: avoid; page-break-inside: avoid; }\n"
+        "  article.card, article.metric { break-inside: avoid; page-break-inside: avoid; }\n"
         "  section.check { break-inside: avoid; page-break-inside: avoid; }\n"
         "  button.explain { break-before: avoid; page-break-before: avoid; }\n"
         "  .detail:not(.open) { display: none; }\n"
@@ -481,7 +503,9 @@ def _shell(
         "  .sources ul { margin: 0; padding: 0 0 0 16px; }\n"
         "  .sources li { font-size: 11px; line-height: 14px; margin-top: 3px; }\n"
         "  .filing a, .change a { min-height: 0; padding: 0; font-size: 12px; line-height: 16px; }\n"
-        "  details.how { display: none !important; }\n"
+        "  details.how { display: block !important; }\n"
+        "  details.how > summary { display: block; }\n"
+        "  details.how > *:not(summary) { display: block !important; }\n"
         "  section.how-all { display: block; margin-top: 10px; }\n"
         "  section.how-all ul { margin: 0; padding: 0 0 0 16px; }\n"
         "  section.how-all .how-figure { font-weight: 700; }\n"
@@ -631,7 +655,12 @@ def _shell(
         "    });\n"
         "  });\n"
         "  var printing = false;\n"
-        '  window.addEventListener("beforeprint", function () { printing = true; });\n'
+        '  window.addEventListener("beforeprint", function () {\n'
+        "    printing = true;\n"
+        '    Array.from(document.querySelectorAll("details.how, details.more")).forEach(function (item) {\n'
+        "      item.open = true;\n"
+        "    });\n"
+        "  });\n"
         '  window.addEventListener("afterprint", function () { printing = false; });\n'
         '  var tab = "";\n'
         '  try { tab = sessionStorage.getItem("white-cliff-tab") || ""; } catch (error) {}\n'
@@ -894,7 +923,25 @@ def edit_page(
 
 
 def search_page(token: str = "") -> str:
-    return _shell(_search_form(token) + _change_link(), token=token)
+    examples = (
+        ("Apple (AAPL)", "AAPL"),
+        ("Microsoft (MSFT)", "MSFT"),
+        ("Coca-Cola (KO)", "KO"),
+        ("Costco (COST)", "COST"),
+    )
+    buttons = "".join(
+        f'<button type="submit" name="query" value="{ticker}">{html.escape(label)}</button>'
+        for label, ticker in examples
+    )
+    home = (
+        f"<h1>{html.escape(HOME_HEADING)}</h1>\n"
+        f'<p class="home-lead">{html.escape(HOME_LEAD)}</p>\n'
+        + _search_form(token)
+        + f"<p>{html.escape(HOME_EXAMPLES)}</p>\n"
+        + f'<form class="examples" method="post" action="/explain">{_hidden(token)}{buttons}</form>\n'
+        + _change_link()
+    )
+    return _shell(home, token=token)
 
 
 def error_page(sentence: str, token: str = "", query: str = "") -> str:
@@ -1236,6 +1283,12 @@ def _print_rows(inner: str) -> str:
             for card in _top_blocks(cards):
                 rows.append(_print_row(card, wide=False))
             continue
+        if '<article class="metric">' in block:
+            pieces = re.split(r'(<article class="metric">.*?</article>)', block, flags=re.S)
+            for piece in pieces:
+                if piece.strip():
+                    rows.append(_print_row(piece, wide=True))
+            continue
         rows.append(_print_row(block, wide=True))
     return "".join(rows)
 
@@ -1386,41 +1439,58 @@ def result_page(
     fiscal_year_end: str = "",
     prior_facts: Sequence | None = None,
     prior_end: str | None = None,
+    filing=None,
+    filing_text: str = "",
+    history=None,
 ) -> str:
-    from white_cliff.wording import build_additions
+    from white_cliff.history import history_from_filing, history_from_parts
+    from white_cliff.report import render_report
 
     name = _company_name(explained.html, company, ticker, cik)
-    additions = build_additions(
-        explained,
-        form=form,
-        focus=focus,
-        period_end=period or None,
-        fiscal_year_end=fiscal_year_end,
-        company=name or company or "this company",
-        filed=filed,
-        prior_facts=list(prior_facts) if prior_facts else None,
-        prior_end=prior_end,
-    )
     heading = f"<h1>{html.escape(name)}</h1>\n" if name else ""
     line = plain_report(form, period)
     quiet = f'<p class="quiet">{html.escape(line)}</p>\n' if line else ""
     hero = f'<div class="hero">{heading}{quiet}</div>\n' if heading or quiet else ""
-    filing = ""
+    filing_line = ""
     if url.startswith("https://www.sec.gov/") or url.startswith("https://data.sec.gov/"):
         href = html.escape(url, quote=True)
-        filing = f'<p class="filing"><a href="{href}">{html.escape(ui("the_filing"))}</a></p>\n'
-    rows = _rows(explained.html, additions)
-    quality = _with_print_limit(additions.quality)
+        filing_line = f'<p class="filing"><a href="{href}">{html.escape(ui("the_filing"))}</a></p>\n'
+    if history is None:
+        if filing is not None:
+            history = history_from_filing(filing)
+        else:
+            history = history_from_parts(
+                facts=list(explained.store.facts()),
+                cik=cik,
+                form=form,
+                filing_url=url,
+                filing_text=filing_text,
+                company=name or company,
+                period_end=period or None,
+            )
+    report = render_report(history, company=name or company, filing_url=url)
+    if prior_facts and form == "10-Q":
+        prior_rev = None
+        for fact in prior_facts:
+            if getattr(fact, "role", "") == "revenue" and getattr(fact.period, "end", "") == (prior_end or ""):
+                prior_rev = fact
+                break
+        if prior_rev is not None:
+            from white_cliff.present import shown_amount
+
+            href = prior_rev.source.url
+            amount = shown_amount(f"{prior_rev.value} {prior_rev.unit}")
+            report += (
+                f'<p class="prior-quarter">Prior quarter revenue '
+                f'<a class="figure" href="{html.escape(href, quote=True)}">{html.escape(amount)}</a></p>\n'
+            )
     inner = (
         _print_button()
         + hero
-        + rows
-        + quality
-        + filing
-        + _how_appendix(rows)
-        + _source_section(url, rows, quality, filing)
+        + report
+        + filing_line
+        + _source_section(url, report, filing_line)
         + '<div class="next">\n'
-        + _report_link()
         + _change_link()
         + "</div>\n"
     )

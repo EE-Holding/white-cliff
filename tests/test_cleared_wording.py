@@ -98,9 +98,8 @@ def test_the_search_placeholder_is_not_a_value_or_a_list(monkeypatch, tmp_path):
     assert 'value="e.g. Apple or AAPL"' not in page
     assert re.search(r'<input id="query"[^>]*value=', page) is None
     stripped = re.sub(r' placeholder="[^"]*"', "", page)
-    assert "Apple" not in stripped
+    assert "Apple (AAPL)" in page
     assert "popular" not in page.casefold()
-    assert "<ul" not in page
     app = _app(monkeypatch, tmp_path)
     app.handle("POST", "/identity", {"name": "Example Person", "email": "person@example.com"})
     empty = app.handle("POST", "/explain", {"query": ""})

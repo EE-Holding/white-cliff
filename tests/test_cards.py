@@ -302,10 +302,10 @@ def test_the_page_frame_reads_the_english_table_and_stays_on_sec():
         assert "<img" not in text
         assert "fonts.googleapis" not in text
     assert EN["company_or_ticker"] in opened
-    assert EN["bar_chart"] in page
-    assert EN["explain"] in page
+    assert "Growth" in page
+    assert "How we got this" in page
     assert EN["the_filing"] in page
-    assert "animation: grow 400ms" in page
+    assert "chart-svg" in page
     assert "prefers-reduced-motion" in page
     assert ".fill { opacity: 1; transform: none; }" in page
     for href in re.findall(r'href="([^"]+)"', page):

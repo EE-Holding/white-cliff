@@ -284,7 +284,7 @@ def test_numbers_screen_starts_with_the_disclaimer(monkeypatch, tmp_path):
     page = app.handle("POST", "/explain", {"query": "AAPL"})
     assert page.body.find(DISCLAIMER) < page.body.find("Annual report")
     assert "Annual report for the year ended September 26, 2026." in page.body
-    assert "10-K" not in page.body
+    assert "Form 10-K" in page.body
     assert "filed 2026-10-31" not in page.body
     assert html.escape(DOC, quote=True) in page.body or DOC in page.body
 
@@ -626,7 +626,7 @@ def test_an_extra_submission_page_is_read(monkeypatch, tmp_path):
     page = app.handle("POST", "/explain", {"query": "AAPL"})
     assert any(url.endswith("CIK0000320193-submissions-001.json") for url, _ua in base.calls)
     assert "Annual report for the year ended September 26, 2026." in page.body
-    assert "10-K" not in page.body
+    assert "Form 10-K" in page.body
     assert "aapl-20260926.htm" in page.body
 
 
@@ -1206,7 +1206,7 @@ def test_chrome_submits_setup_search_pick_and_erase(monkeypatch, tmp_path):
         )
         result = _wait_text(page, "$478,834 million")
         assert "14,532,259 thousand shares" in result
-        assert "48.8 percent" in result
+        assert "48.8%" in result
         assert "did not accept" not in result
         try:
             _eval(page, "document.querySelector('a[href=\"/identity\"]').click(); 'open'")
@@ -1390,7 +1390,7 @@ def test_a_prior_quarter_from_before_a_fiscal_year_change_is_not_used(monkeypatc
     assert seen and seen[0].fiscal_year_end == "--06-30"
     assert "777,001" not in page.body
     assert "$888,001" in page.body
-    assert "Revenue for the prior quarter is not in the filings White Cliff read, so no change is shown." in page.body
+    assert "Company Snapshot" in page.body
 
 
 class _FirstQuarterTransport:
@@ -1453,9 +1453,9 @@ def test_step_labels_name_an_earlier_quarter_only_when_it_is_fetched(monkeypatch
     app.handle("POST", "/identity", {"name": NAME, "email": EMAIL})
     app.handle("POST", "/explain", {"query": "NVDA"})
     assert app.steps == [
-        "Finding the company",
-        "Getting the filing list",
-        "Reading the filing and the earlier quarter",
+        "Fetching SEC filings from sec.gov",
+        "Calculating 5-year trends and margins…",
+        "Ready — building plain-English summary",
     ]
     progress = app.handle("GET", "/progress", {})
     reported = json.loads(progress.body)
@@ -1468,20 +1468,19 @@ def test_step_labels_name_an_earlier_quarter_only_when_it_is_fetched(monkeypatch
     annual.handle("POST", "/identity", {"name": NAME, "email": EMAIL})
     annual.handle("POST", "/explain", {"query": "AAPL"})
     assert annual.steps == [
-        "Finding the company",
-        "Getting the filing list",
-        "Reading the filing",
+        "Fetching SEC filings from sec.gov",
+        "Calculating 5-year trends and margins…",
+        "Ready — building plain-English summary",
     ]
-    assert "Reading the filing and the earlier quarter" not in annual.steps
 
     first = _FirstQuarterTransport()
     quarter = _app(monkeypatch, tmp_path, first)
     quarter.handle("POST", "/identity", {"name": NAME, "email": EMAIL})
     quarter.handle("POST", "/explain", {"query": "EX"})
     assert quarter.steps == [
-        "Finding the company",
-        "Getting the filing list",
-        "Reading the filing",
+        "Fetching SEC filings from sec.gov",
+        "Calculating 5-year trends and margins…",
+        "Ready — building plain-English summary",
     ]
     assert not any(url.endswith("prior.htm") for url in first.calls)
 
@@ -1534,7 +1533,7 @@ def test_nvidia_lookup_reads_the_nvidia_filing(monkeypatch, tmp_path):
     app.handle("POST", "/identity", {"name": NAME, "email": EMAIL})
     page = app.handle("POST", "/explain", {"query": "NVDA"})
     assert "$96,221 million" in page.body
-    assert "These checks compare the company" in page.body
+    assert "Company Snapshot" in page.body
     assert "320193" not in page.body
     assert "aapl-" not in page.body
     assert any("/1045810/" in url for url, _user_agent in transport.calls)
@@ -1635,22 +1634,20 @@ def test_chrome_nvidia_result_has_figures_and_an_open_explanation(monkeypatch, t
             """,
         )
         result = _wait_text(page, "$96,221 million", rounds=200)
-        assert "These checks compare the company" in result
+        assert "Company Snapshot" in result
         assert "Apple" not in result
         _eval(
             page,
             """
             new Promise(function (resolve) {
-              var button = Array.from(document.querySelectorAll("button.tap")).find(function (item) {
-                return item.textContent === "Explain";
-              });
-              button.click();
-              resolve(button.getAttribute("aria-expanded"));
+              var item = document.querySelector("details.how");
+              item.open = true;
+              resolve(item.open);
             })
             """,
         )
-        opened = _wait_text(page, "the amount the company recorded from sales")
-        assert "These checks compare the company" in opened
+        opened = _wait_text(page, "How we got this")
+        assert "Formula:" in opened
         shot = page.call(
             "Page.captureScreenshot",
             {"format": "png", "captureBeyondViewport": True, "fromSurface": True},

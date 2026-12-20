@@ -1835,13 +1835,13 @@ def _pdf_page_texts(data: bytes) -> list[str]:
 
 
 def _layout(page: DevTools, *, columns: int, width: float | None) -> None:
-    """Cards sit in two columns above 900px and one column below. The column is 1160px at 1280."""
+    """The report is one reading column. The column is 760px at 1280."""
     deadline = time.time() + 1
     while True:
         measured = _eval(
             page,
             """(() => {
-              const cards = Array.from(document.querySelectorAll('article.card')).slice(0, 2);
+              const cards = Array.from(document.querySelectorAll('article.metric')).slice(0, 2);
               const boxes = cards.map((card) => {
                 const box = card.getBoundingClientRect();
                 return {top: box.top, left: box.left, bottom: box.bottom};
@@ -1855,18 +1855,10 @@ def _layout(page: DevTools, *, columns: int, width: float | None) -> None:
             raise PageError("the card layout was not measured")
         boxes = measured.get("boxes") or []
         if len(boxes) < 2:
-            raise PageError("the result did not show two cards")
+            raise PageError("the result did not show two figures")
         first, second = boxes
-        if columns == 2 and abs(float(first["top"]) - float(second["top"])) > 2:
-            # The rise starts the next card a moment later, so its top is still lower.
-            stacked = float(second["top"]) + 1 >= float(first["bottom"])
-            if stacked or time.time() >= deadline:
-                seen = _document_width(page) or _css_width(page)
-                raise PageError(f"the cards did not share a row at {seen}px")
-            time.sleep(0.05)
-            continue
-        if columns == 1 and float(second["top"]) + 1 < float(first["bottom"]):
-            raise PageError("the cards did not stack")
+        if float(second["top"]) + 1 < float(first["bottom"]):
+            raise PageError("the figures did not stack")
         if width is not None and abs(float(measured.get("width") or 0) - width) > 1:
             raise PageError(f"result column is {measured.get('width')}px")
         return
@@ -1885,13 +1877,11 @@ def _aligned(page: DevTools) -> None:
           const range = document.createRange();
           range.selectNodeContents(node);
           const textLeft = range.getBoundingClientRect().left;
-          const card = document.querySelector("article.card").getBoundingClientRect();
-          const last = document.querySelectorAll("article.card")[1].getBoundingClientRect();
+          const card = document.querySelector("article.metric").getBoundingClientRect();
+          const last = document.querySelectorAll("article.metric")[1].getBoundingClientRect();
           const input = document.querySelector("#query").getBoundingClientRect();
           const button = document.querySelector("body.result form.search button").getBoundingClientRect();
-          const section = document.querySelector('p[data-template="SECTION"]');
-          const heading = getComputedStyle(document.querySelector("h2 button.tap"));
-          const zero = getComputedStyle(document.querySelector(".bar-track"), "::after").content;
+          const heading = getComputedStyle(document.querySelector("h2"));
           return {
             contentLeft,
             contentRight,
@@ -1901,11 +1891,8 @@ def _aligned(page: DevTools) -> None:
             input: input.width,
             inputTop: input.top,
             buttonTop: button.top,
-            hidden: section.hidden,
-            sectionSize: getComputedStyle(section).fontSize,
             headingSize: heading.fontSize,
             headingWeight: heading.fontWeight,
-            zero,
           };
         })()""",
     )
@@ -1927,16 +1914,10 @@ def _aligned(page: DevTools) -> None:
         raise PageError(f"the search input is {measured['input']}px")
     if abs(float(measured["inputTop"]) - float(measured["buttonTop"])) > 1:
         raise PageError("the Explain button is not aligned with the search")
-    if measured.get("hidden") is not True:
-        raise PageError("the section note is open")
-    if measured.get("sectionSize") != "18px":
-        raise PageError(f"the section note is {measured.get('sectionSize')}")
     if measured.get("headingSize") != "22px" or str(measured.get("headingWeight")) != "600":
         raise PageError(
             f"the section heading is {measured.get('headingSize')} weight {measured.get('headingWeight')}"
         )
-    if measured.get("zero") not in ("none", "normal"):
-        raise PageError(f"the zero tick reads {measured.get('zero')}")
 
 
 def _eval(page: DevTools, expression: str):
@@ -2543,7 +2524,7 @@ def drive(
         if loading_shot.read_bytes() == result_shot.read_bytes():
             raise PageError("the loading picture is the result page")
         _fit(page, 1280, 2200)
-        _layout(page, columns=2, width=1160)
+        _layout(page, columns=1, width=760)
         text_left = _eval(
             page,
             """(() => {
@@ -2553,7 +2534,7 @@ def drive(
               return range.getBoundingClientRect().left;
             })()""",
         )
-        if abs(float(text_left) - 92) > 4:
+        if abs(float(text_left) - 280) > 4:
             raise PageError(f"the disclaimer text starts at {text_left}")
         _aligned(page)
         _shot(page, out_dir, f"smoke-{ARCH}-9-result-1280.png", width=1280, height=2200, full=True)
@@ -2564,7 +2545,7 @@ def drive(
         if not _intel():
             _print_preview(page, out_dir, shot=print_shot)
         _fit(page, 1100, 2200)
-        _layout(page, columns=2, width=None)
+        _layout(page, columns=1, width=None)
         _shot(
             page,
             out_dir,
@@ -2636,7 +2617,7 @@ def _share_box(page: DevTools) -> dict:
         page,
         """
         (() => {
-          const card = [...document.querySelectorAll("article.card")].find((item) => item.textContent.includes("Aktien"));
+          const card = [...document.querySelectorAll("article.metric")].find((item) => item.textContent.includes("Share count"));
           if (!card) return null;
           const found = card.getBoundingClientRect();
           return {top: found.top + window.scrollY, height: Math.ceil(found.height)};

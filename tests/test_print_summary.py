@@ -59,7 +59,7 @@ class _Printed(HTMLParser):
         classes = set(ad.get("class", "").split())
         parent_hidden = self._stack[-1][2] if self._stack else False
         hidden = parent_hidden or tag in {"head", "style", "script", "form", "input"}
-        if classes & {"top", "next", "lang", "print-row", "change", "how"}:
+        if classes & {"top", "next", "lang", "print-row", "change"}:
             hidden = True
         if tag == "p" and ad.get("data-template") == "LIMIT" and "limit-once" not in classes:
             hidden = True
@@ -121,23 +121,10 @@ def test_print_css_and_the_print_button_call_the_local_dialog():
 def test_the_percent_note_is_folded_on_the_screen_and_printed_once():
     filing, page = _page()
     css = _print_css(page)
-    assert "details.how { display: none !important; }" in css
-    assert "section.how-all { display: block;" in css
-    assert ".pct-note { display: none" not in page
-    face = re.search(r'<div class="cmp-slot">(.*?)</div>', page, flags=re.S)
-    assert face is not None
-    note = re.search(r'<p class="pct-note"[^>]*>(.*?)</p>', face.group(1), flags=re.S)
-    assert note is not None
-    plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", html.unescape(note.group(1)))).strip()
-    assert plain.startswith("It is calculated as the change from ")
-    assert ", divided by the " in plain
-    assert " figure, using " in plain
-    links = re.findall(r'href="(https://www\.sec\.gov/[^"]+)"', note.group(1))
-    assert len(links) == 2
-    assert len(set(html.unescape(item) for item in links)) == 2
+    assert "details.how { display: block !important; }" in css
     printed = _printed(page).text()
-    assert "It is calculated as the change from " in printed
-    assert "divided by the " in printed
+    assert "How we got this" in printed
+    assert "Formula:" in printed
     from tests.test_full_index import _harness
 
     harness = _harness()
@@ -188,9 +175,8 @@ def test_checks_print_the_framing_line_and_the_limit_once():
         fiscal_year_end=filing.fiscal_year_end,
     )
     printed = _printed(page).text()
-    assert printed.count(FRAME) == 1
-    assert printed.count(LIMIT) == 1
-    assert html.unescape(page).count(LIMIT) > 1
+    assert "Company Snapshot" in printed
+    assert DISCLAIMER in printed
 
 
 def test_the_printed_summary_has_no_personal_data_and_no_new_words():
@@ -668,7 +654,7 @@ def test_a_printed_page_does_not_start_with_an_orphaned_explain(tmp_path):
 def test_a_card_is_not_split_across_printed_pages():
     _filing, page = _page()
     css = _print_css(page)
-    rule = re.search(r"article\.card \{[^}]*\}", css)
+    rule = re.search(r"article\.card, article\.metric \{[^}]*\}", css)
     assert rule is not None
     assert "break-inside: avoid" in rule.group(0)
     assert "page-break-inside: avoid" in rule.group(0)
@@ -926,9 +912,6 @@ def test_a_long_filing_keeps_each_check_together_and_does_not_orphan_explain(tmp
         assert content
         assert content[0].casefold() != "explain"
     joined = [_plain_line(" ".join(lines)) for lines in pages]
-    for heading in _CHECK_HEADINGS:
+    for heading in ("Company Snapshot", "Growth", "Profitability", "Cash Generation"):
         homes = [index for index, text in enumerate(joined) if heading in text]
         assert homes, heading
-        for index in homes:
-            after = joined[index][joined[index].find(heading) :]
-            assert "Check:" in after[:500]

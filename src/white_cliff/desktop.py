@@ -81,6 +81,18 @@ from white_cliff.secclient import (
 )
 
 
+def _history_for(loaded, facts_payload):
+    from white_cliff.history import history_from_filing, merge_companyfacts
+
+    history = history_from_filing(loaded)
+    if facts_payload:
+        try:
+            history = merge_companyfacts(history, facts_payload, cik=loaded.cik)
+        except Exception:
+            return history
+    return history
+
+
 class EmptyQuery(Exception):
     pass
 
@@ -337,9 +349,12 @@ class Desktop:
         self.steps = []
         self.step_n = 0
         self.reading = READING
+        facts_payload = None
         try:
             if cik:
-                filing, explained, company, ticker, loaded, prior = self._explain_cik(client, cik)
+                filing, explained, company, ticker, loaded, prior, facts_payload = self._explain_cik(
+                    client, cik
+                )
             else:
                 found = self._search(client, query)
                 if isinstance(found, SeveralMatches):
@@ -354,7 +369,7 @@ class Desktop:
                     return self._fail(NO_MATCH, query)
                 if not isinstance(found, OneMatch):
                     return self._fail(NO_MATCH, query)
-                filing, explained, company, ticker, loaded, prior = self._explain_cik(
+                filing, explained, company, ticker, loaded, prior, facts_payload = self._explain_cik(
                     client, found.company.cik, found.company.title
                 )
                 ticker = found.company.ticker or ticker
@@ -392,6 +407,9 @@ class Desktop:
             fiscal_year_end=loaded.fiscal_year_end,
             prior_facts=prior.store.facts() if prior is not None else None,
             prior_end=prior.period_end if prior is not None else None,
+            filing=loaded,
+            filing_text=loaded.text,
+            history=_history_for(loaded, facts_payload),
         )
 
     def _fail(self, sentence: str, query: str) -> Page:
@@ -421,13 +439,20 @@ class Desktop:
         directory = write_cache(self.cache, filing, body)
         loaded = load_directory(directory)
         explained = explain_filing(loaded)
+        facts_payload = None
+        try:
+            from white_cliff.history import companyfacts_url
+
+            facts_payload = json.loads(client.get(companyfacts_url(filing.cik)))
+        except Exception:
+            facts_payload = None
         if self._fetches_earlier(data, extras, loaded):
             self._mark(3, READING_PRIOR)
         prior = self._prior_quarter(client, data, extras, loaded)
         listed = company or str(data.get("name") or "")
         raw_tickers = data.get("tickers") or []
         ticker = str(raw_tickers[0]).strip() if raw_tickers else ""
-        return filing, explained, listed, ticker, loaded, prior
+        return filing, explained, listed, ticker, loaded, prior, facts_payload
 
     def _fetches_earlier(self, data: dict, extras: list, loaded) -> bool:
         """True only when this lookup will download an earlier 10-Q."""

@@ -35,6 +35,9 @@ _ADVICE_WORDS = {
     "verkaufen",
     "halten",
     "acquire",
+    "healthy",
+    "attractive",
+    "bargain",
     "underpriced",
     "overpriced",
     "mispriced",
@@ -87,6 +90,10 @@ _PHRASES = (
     "应该持有",
     "建议持有",
     "a good investment",
+    "good investment",
+    "strong business",
+    "red flag",
+    "a narrow short-term ratio",
     "a compelling investment",
     "a must-own name",
     "must own",
@@ -266,7 +273,7 @@ def _stem(token: str) -> bool:
         return True
     if token.startswith(_COMPR) and not token.startswith(_COMPREHENS):
         return True
-    if token in {"short", "shorts"}:
+    if token in {"shorts"}:
         return True
     return any(token.startswith(prefix) for prefix in _PREFIXES)
 

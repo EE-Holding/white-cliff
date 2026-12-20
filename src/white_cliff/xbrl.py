@@ -63,6 +63,29 @@ for _role, _concepts in {
         "EarningsPerShareBasic",
         "EarningsPerShareDiluted",
     ),
+    "capex": (
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
+    ),
+    "current_assets": ("AssetsCurrent",),
+    "current_liabilities": ("LiabilitiesCurrent",),
+    "equity": (
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ),
+    "marketable": (
+        "MarketableSecuritiesCurrent",
+        "MarketableSecuritiesNoncurrent",
+        "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent",
+    ),
+    "interest": (
+        "InterestExpense",
+        "InterestExpenseNonoperating",
+        "InterestPaidNet",
+        "InterestExpenseDebt",
+    ),
+    "debt_current": ("LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
 }.items():
     for _concept in _concepts:
         _ROLES.setdefault(_concept, _role)
@@ -84,6 +107,13 @@ _SECTION = {
     "pretax": "Income statement",
     "one_off": "Income statement",
     "per_share": "Income statement",
+    "capex": "Cash flows",
+    "current_assets": "Balance sheet",
+    "current_liabilities": "Balance sheet",
+    "equity": "Balance sheet",
+    "marketable": "Balance sheet",
+    "interest": "Income statement",
+    "debt_current": "Balance sheet",
 }
 _SHARE_ROLES = frozenset({"shares", "diluted"})
 

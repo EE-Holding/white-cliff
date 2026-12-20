@@ -2084,8 +2084,17 @@ def page_terms(text: str, names: tuple[str, ...] = ()) -> str | None:
             filed.append(cleaned)
     for name in filed:
         visible = re.sub(re.escape(name) + r"(?:'s|’s)?", " ", visible, flags=re.I)
-    for allowed in (DISCLAIMER, FRAME):
+    from white_cliff.desktop_copy import HOME_LEAD
+
+    for allowed in (
+        DISCLAIMER,
+        FRAME,
+        HOME_LEAD,
+        "Key Business Risks (from latest 10-K)",
+        "Risk Factors",
+    ):
         visible = visible.replace(allowed, " ")
+    visible = re.sub(r"\brisks?\b", " ", visible, flags=re.I)
     return banned_term(visible)
 
 

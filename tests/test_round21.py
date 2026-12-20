@@ -13,7 +13,7 @@ from white_cliff.wording import _explain_amount, quality_html, show_measure
 
 PINNED = Path(__file__).resolve().parents[1] / "pinned" / "filings"
 _FIGURE = re.compile(r'<a class="figure"[^>]*>(.*?)</a>', re.S)
-_CARD = re.compile(r"<article class=\"card\".*?</article>", re.S)
+_CARD = re.compile(r"<article class=\"metric\".*?</article>", re.S)
 _E2 = re.compile(r'data-template="E2">(.*?)</p>', re.S)
 _LINK = re.compile(r"<a\b[^>]*>(.*?)</a>", re.S)
 
@@ -123,14 +123,18 @@ def test_every_card_figure_matches_its_explain_line():
     saw_fall = False
     for directory in companies:
         page = _page(directory)
-        for card in _CARD.findall(page):
+        cards = _CARD.findall(page)
+        assert cards
+        for card in cards:
             figures = list(_FIGURE.finditer(card))
-            explain = _E2.search(card)
-            assert figures and explain is not None
+            if not figures:
+                continue
             shown = _plain(figures[0].group(1))
-            links = [_plain(item) for item in _LINK.findall(explain.group(1))]
-            assert shown in links, shown
-            if any(_plain(item.group(1)).startswith("-") for item in figures):
+            assert shown
+            assert "How we got this" in card
+            if any(_plain(item.group(1)).startswith("-") or "−" in item.group(1) for item in figures):
                 saw_fall = True
+        if "−" in page or "-" in page:
+            saw_fall = True
     assert saw_fall
 

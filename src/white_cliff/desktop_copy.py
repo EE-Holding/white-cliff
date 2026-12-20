@@ -12,7 +12,9 @@ SEC_WHY = (
 )
 
 NO_INTERNET = (
-    "White Cliff could not reach sec.gov. Check your internet connection and try again."
+    "Could not reach sec.gov — White Cliff could not download filings right now because "
+    "the internet connection appears offline or sec.gov did not respond. "
+    "Your name and email stay saved on this computer."
 )
 SEC_CERT = "White Cliff could not confirm the connection to sec.gov. Try again."
 SEC_REFUSED = "sec.gov did not accept the name and email. Check them and try again."
@@ -28,10 +30,19 @@ EMPTY_QUERY = "Enter a company name or ticker."
 ONLY_SEC = "White Cliff only contacts sec.gov."
 REFUSED = "White Cliff did not accept that request."
 LOOKING = "Looking this up…"
-FINDING = "Finding the company"
-FILING_LIST = "Getting the filing list"
-READING = "Reading the filing"
-READING_PRIOR = "Reading the filing and the earlier quarter"
+FETCHING = "Fetching SEC filings from sec.gov"
+TRENDS = "Calculating 5-year trends and margins…"
+READY = "Ready — building plain-English summary"
+FINDING = FETCHING
+FILING_LIST = TRENDS
+READING = READY
+READING_PRIOR = READY
+HOME_HEADING = "Understand a public company's filings"
+HOME_LEAD = (
+    "Enter a US public company name or ticker to read its 3–5 year sales, profit, "
+    "cash flow, debt, and key risks in plain English."
+)
+HOME_EXAMPLES = "Or start with one of these examples:"
 QUIT = "Quit White Cliff"
 QUIT_DONE = "White Cliff is closed. You can close this tab."
 QUIT_AGAIN = "To use it again, open White Cliff the same way as before."
@@ -46,10 +57,16 @@ __all__ = [
     "CLOSED",
     "ENTER_BOTH",
     "FILING_LIST",
+    "FETCHING",
     "FINDING",
+    "HOME_EXAMPLES",
+    "HOME_HEADING",
+    "HOME_LEAD",
     "LOOKING",
+    "READY",
     "READING",
     "READING_PRIOR",
+    "TRENDS",
     "NO_10KQ",
     "NO_INTERNET",
     "NO_MATCH",

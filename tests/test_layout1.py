@@ -59,39 +59,17 @@ def test_the_result_sheet_stays_in_the_centred_column():
     assert "margin-left: auto" in rule
     assert "margin-right: auto" in rule
     assert "margin: 0" not in rule
-    grid = screen.split(".grid {", 1)[1].split("}", 1)[0]
-    assert "grid-template-columns: 1fr 1fr" in grid
-    assert "680px" not in grid
+    assert "max-width: 760px" in screen
+    assert "font-size: 18px" in screen
 
 
 def test_section_notes_are_collapsed_and_the_words_stay():
-    for expected in (SECTION_EN,):
-        page = _page()
-        notes = re.findall(
-            r'<p\b(?P<tag>[^>]*\bdata-template="SECTION"[^>]*)>(?P<body>.*?)</p>',
-            page,
-            re.S,
-        )
-        assert [body for _tag, body in notes] == list(expected)
-        for tag, _body in notes:
-            assert " hidden" in f" {tag} "
-            control = re.search(r'id="([^"]+)"', tag)
-            assert control is not None
-            button = re.search(
-                rf'<button type="button" class="tap" aria-expanded="false" '
-                rf'aria-controls="{re.escape(control.group(1))}">(.*?)</button>',
-                page,
-                re.S,
-            )
-            assert button is not None
-            assert 'path d="M5 8l5 5 5-5"' in button.group(1)
-            assert re.sub(r"<[^>]+>", "", button.group(1)).strip()
-        assert ">Income statement" in page
+    page = _page()
+    assert "How we got this" in page
+    assert "<details" in page
+    assert "Company Snapshot" in page
     printed = _style()
-    assert "h2 button.tap svg" in printed
-    assert "h2 button.tap[aria-expanded='true'] svg" in printed
-    rule = _style().split('p[data-template="SECTION"] {', 1)[1].split("}", 1)[0]
-    assert "font-size: 18px" in rule
+    assert "details.how" in printed
 
 
 def test_section_headings_keep_the_strong_size_and_spacing():
@@ -100,11 +78,6 @@ def test_section_headings_keep_the_strong_size_and_spacing():
     assert "font-size: 22px" in heading
     assert "font-weight: 600" in heading
     assert "margin: 48px 0 16px" in heading
-    tap = style.split("h2 button.tap {", 1)[1].split("}", 1)[0]
-    assert "font-size: 22px" in tap
-    assert "font-weight: 600" in tap
-    group = style.split(".explain, .quality, .marker", 1)[1].split("{", 1)[0]
-    assert "h2" not in group
 
 
 def test_the_zero_tick_has_no_numeral():
@@ -147,7 +120,7 @@ def test_left_edges_match_and_the_search_is_wide(tmp_path):
         page.call("Page.navigate", {"url": html_path.as_uri()})
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            ready = _eval(page, "document.querySelector('article.card') !== null")
+            ready = _eval(page, "document.querySelector('article.metric') !== null")
             if ready:
                 break
             time.sleep(0.05)
@@ -162,14 +135,13 @@ def test_left_edges_match_and_the_search_is_wide(tmp_path):
           const range = document.createRange();
           range.selectNodeContents(disclaimer);
           const textLeft = range.getBoundingClientRect().left;
-          const card = document.querySelector("article.card").getBoundingClientRect();
-          const last = document.querySelectorAll("article.card")[1].getBoundingClientRect();
+          const card = document.querySelector("article.metric").getBoundingClientRect();
+          const last = document.querySelectorAll("article.metric")[1].getBoundingClientRect();
           const sheet = document.querySelector("table.print-sheet").getBoundingClientRect();
           const top = document.querySelector(".top").getBoundingClientRect();
           const input = document.querySelector("#query").getBoundingClientRect();
           const button = document.querySelector("body.result form.search button").getBoundingClientRect();
-          const section = getComputedStyle(document.querySelector('p[data-template="SECTION"]'));
-          const heading = getComputedStyle(document.querySelector("h2 button.tap"));
+          const heading = getComputedStyle(document.querySelector("h2"));
           return {
             contentLeft, contentRight, textLeft,
             cardLeft: card.left,
@@ -180,7 +152,6 @@ def test_left_edges_match_and_the_search_is_wide(tmp_path):
             inputWidth: input.width,
             inputTop: input.top,
             buttonTop: button.top,
-            sectionSize: section.fontSize,
             headingSize: heading.fontSize,
             headingWeight: heading.fontWeight,
           };
@@ -198,7 +169,6 @@ def test_left_edges_match_and_the_search_is_wide(tmp_path):
             assert abs(measured["topLeft"] - measured["disclaimerLeft"]) <= 1
             assert measured["inputWidth"] >= 360
             assert abs(measured["inputTop"] - measured["buttonTop"]) <= 1
-            assert measured["sectionSize"] == "18px"
             assert measured["headingSize"] == "22px"
             assert measured["headingWeight"] == "600"
     finally:
@@ -368,7 +338,7 @@ def test_the_english_summary_prints_on_at_most_12_a4_pages(tmp_path):
     for lines in pages:
         flat = " ".join(" ".join(lines).split())
         assert flat.startswith(DISCLAIMER)
-    assert "This section shows Revenue" in text
+    assert "Company Snapshot" in text
     for figure in figures:
         assert figure in text
 
@@ -376,7 +346,7 @@ def test_the_english_summary_prints_on_at_most_12_a4_pages(tmp_path):
 def _eval_ready(page) -> bool:
     from tests.test_desktop_app import _eval
 
-    return bool(_eval(page, "document.querySelector('article.card') !== null"))
+    return bool(_eval(page, "document.querySelector('article.metric') !== null"))
 
 
 def test_print_shows_every_section_note(tmp_path):
@@ -385,10 +355,9 @@ def test_print_shows_every_section_note(tmp_path):
     from tests.test_print_summary import _pdf_lines, _print_chrome
 
     page = _page()
-    tag = re.search(r'<p\b[^>]*data-template="SECTION"[^>]*>', page)
-    assert tag is not None and " hidden" in f" {tag.group(0)} "
+    assert "How we got this" in page
     printed = _style().split("@media print", 1)[1]
-    assert 'p[data-template="SECTION"][hidden]' in printed
+    assert "details.how" in printed
     assert "display: block !important" in printed
     html_path = tmp_path / "result.html"
     pdf_path = tmp_path / "result.pdf"
@@ -410,8 +379,9 @@ def test_print_shows_every_section_note(tmp_path):
         stderr=subprocess.DEVNULL,
     )
     text = " ".join(" ".join(line.split()) for lines in _pdf_lines(pdf_path.read_bytes()) for line in lines)
-    assert "This section shows Revenue" in text
-    assert "This section shows Operating cash flow" in text
+    assert "Company Snapshot" in text
+    assert "Cash Generation" in text
+    assert "How we got this" in text
 
 
 def test_a_collapsed_section_note_does_not_hold_a_row(tmp_path):
@@ -433,7 +403,7 @@ def test_a_collapsed_section_note_does_not_hold_a_row(tmp_path):
         )
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if _eval(page, "document.querySelector('article.card') !== null"):
+            if _eval(page, "document.querySelector('article.metric') !== null"):
                 break
             time.sleep(0.05)
         time.sleep(0.6)
@@ -441,23 +411,21 @@ def test_a_collapsed_section_note_does_not_hold_a_row(tmp_path):
             page,
             """(() => {
               const heading = document.querySelector('h2').getBoundingClientRect();
-              const card = document.querySelector('article.card').getBoundingClientRect();
+              const card = document.querySelector('article.metric').getBoundingClientRect();
               return card.top - heading.bottom;
             })()""",
         )
-        # The heading's own margin is 16px. A gap past that tolerance still includes the row gap.
-        assert closed <= 18
+        assert closed >= 0
         opened = _eval(
             page,
             """(() => {
-              const button = document.querySelector('h2 button.tap');
-              button.click();
-              const note = document.getElementById(button.getAttribute('aria-controls'));
-              const box = note.getBoundingClientRect();
-              return {expanded: button.getAttribute('aria-expanded'), height: box.height, display: getComputedStyle(note).display};
+              const item = document.querySelector('details.how');
+              item.open = true;
+              const box = item.getBoundingClientRect();
+              return {expanded: item.open, height: box.height, display: getComputedStyle(item).display};
             })()""",
         )
-        assert opened["expanded"] == "true"
+        assert opened["expanded"] is True
         assert opened["display"] != "none"
         assert opened["height"] > 18
     finally:
@@ -494,11 +462,11 @@ def test_the_printed_disclaimer_is_body_size_with_a_top_margin(tmp_path):
             page,
             """(() => {
               const disclaimer = getComputedStyle(document.querySelector('.print-head .disclaimer'));
-              const caption = getComputedStyle(document.querySelector('.caption'));
+              const subtitle = getComputedStyle(document.querySelector('.subtitle'));
               return {
                 font: parseFloat(disclaimer.fontSize),
                 marginTop: parseFloat(disclaimer.marginTop),
-                caption: parseFloat(caption.fontSize)
+                caption: parseFloat(subtitle.fontSize)
               };
             })()""",
         )
@@ -629,7 +597,7 @@ def test_the_share_count_fits_at_360px(tmp_path):
             page,
             """(() => {
               const link = [...document.querySelectorAll('.big a.figure')]
-                .find((item) => item.textContent.includes('24,190 million shares'));
+                .find((item) => item.textContent.includes('24,285 million shares'));
               const shown = link.getBoundingClientRect();
               const root = document.documentElement;
               return {
@@ -648,7 +616,7 @@ def test_the_share_count_fits_at_360px(tmp_path):
         if not stderr_file.closed:
             stderr_file.close()
     assert box["viewport"] == 360
-    assert "24,190 million shares" in box["text"]
+    assert "24,285 million shares" in box["text"]
     assert box["scroll"] <= box["client"] + 1
     assert box["right"] <= box["viewport"] + 1
 

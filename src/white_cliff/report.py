@@ -1,0 +1,557 @@
+"""Five-pillar HTML report for one company."""
+
+from __future__ import annotations
+
+import html
+import json
+from decimal import Decimal, ROUND_HALF_UP
+
+from white_cliff.charts import bar_chart, debt_chart, line_chart
+from white_cliff.disclaimer import ISSUE_URL
+from white_cliff.history import History, YearRow, history_from_filing, _usd_millions
+from white_cliff.narrative import business_description, key_risks
+from white_cliff.pills import (
+    cash_debt_pill,
+    debt_equity_pill,
+    growth_pill,
+    margin_pill,
+    share_pill,
+    sign_pill,
+)
+from white_cliff.summary import summary_for
+from white_cliff.valuation import PRICE_LABEL
+
+_HOW = "How we got this"
+
+
+def _link(amount, text: str | None = None) -> str:
+    if amount is None:
+        return "not tagged in the years read"
+    shown = text if text is not None else _shown(amount)
+    href = html.escape(amount.href, quote=True)
+    return f'<a class="figure" href="{href}">{html.escape(shown)}</a>'
+
+
+def _shown(amount) -> str:
+    from white_cliff.present import shown_amount
+
+    unit = amount.unit
+    raw = f"{amount.value} {unit}"
+    return shown_amount(raw)
+
+
+def _pct(current: Decimal, prior: Decimal) -> Decimal | None:
+    if prior == 0:
+        return None
+    return ((current - prior) / abs(prior) * Decimal("100")).quantize(
+        Decimal("0.1"), rounding=ROUND_HALF_UP
+    )
+
+
+def _cagr(start: Decimal, end: Decimal, years: int) -> Decimal | None:
+    if start <= 0 or years <= 0 or end <= 0:
+        return None
+    growth = (end / start) ** (Decimal("1") / Decimal(years)) - Decimal("1")
+    return (growth * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def _margin(part, revenue) -> Decimal | None:
+    top = _usd_millions(revenue)
+    piece = _usd_millions(part)
+    if top is None or piece is None or top == 0:
+        return None
+    return (piece / top * Decimal("100")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def _pill(label: str, basis: str) -> str:
+    return (
+        f'<span class="pill">{html.escape(label)}</span>'
+        f'<span class="basis">{html.escape(basis)}</span>'
+    )
+
+
+def _how(formula: str, inputs: str, href: str) -> str:
+    link = html.escape(href, quote=True)
+    return (
+        f'<details class="how"><summary>{_HOW}</summary>'
+        f"<p>Formula: {html.escape(formula)}</p>"
+        f"<p>Inputs: {inputs}</p>"
+        f'<p><a href="{link}">Source on sec.gov</a></p>'
+        "</details>"
+    )
+
+
+def _metric(plain: str, term: str, subtitle: str, value_html: str, pill_html: str, how: str) -> str:
+    return (
+        '<article class="metric">'
+        f'<h3>{html.escape(plain)} ({html.escape(term)})</h3>'
+        f'<p class="subtitle">{html.escape(subtitle)}</p>'
+        f'<p class="big">{value_html} {pill_html}</p>'
+        f"{how}"
+        "</article>"
+    )
+
+
+def _short_note(history: History) -> str:
+    n = len(history.years)
+    if n >= 5 or n == 0:
+        return ""
+    start = history.years[0].fy
+    end = history.years[-1].fy
+    return (
+        f'<p class="note">Only {n} annual reports ({start}–{end}) are available on sec.gov '
+        f"for this company. Charts and growth rates show all {n} available years.</p>"
+    )
+
+
+def render_report(history: History, *, company: str, filing_url: str) -> str:
+    latest = history.latest
+    summary = summary_for(history)
+    name = company or history.company or "This company"
+    description = business_description(history.filing_text, name)
+    source = filing_url or history.filing_url
+    parts: list[str] = []
+    parts.append('<section class="snapshot" id="snapshot">')
+    parts.append("<h2>Company Snapshot</h2>")
+    parts.append(f'<p class="business">{html.escape(description)}</p>')
+    parts.append(_short_note(history))
+    if latest:
+        parts.append('<div class="scale">')
+        parts.append(f"<p>Revenue {_link(latest.revenue)}</p>")
+        parts.append(f"<p>Net income {_link(latest.net_income)}</p>")
+        parts.append(f"<p>Free cash flow {_link(latest.fcf) if latest.fcf else 'not calculated'}</p>")
+        parts.append(
+            f"<p>Cash vs. total debt {_link(latest.cash)} vs {_link(latest.debt)}</p>"
+        )
+        if latest.period_end_shares:
+            parts.append(
+                f'<p class="big">Shares at period end {_link(latest.period_end_shares)}</p>'
+            )
+        parts.append("</div>")
+    parts.append("</section>")
+
+    parts.append('<section id="summary">')
+    parts.append("<h2>Summary of the numbers</h2>")
+    parts.append("<h3>Positive trends in the numbers</h3>")
+    if summary.positive:
+        parts.append("<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in summary.positive) + "</ul>")
+    else:
+        parts.append("<p>No positive-trend rule matched the years read.</p>")
+    parts.append("<h3>Pressure points in the numbers</h3>")
+    if summary.pressure:
+        parts.append("<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in summary.pressure) + "</ul>")
+    else:
+        parts.append("<p>No pressure-point rule matched the years read.</p>")
+    parts.append("<h3>Questions to check yourself</h3>")
+    parts.append("<ol>")
+    href = html.escape(source, quote=True)
+    for question in summary.questions:
+        parts.append(
+            f'<li>{html.escape(question)} <a href="{href}">Latest Form 10-K on sec.gov</a></li>'
+        )
+    parts.append("</ol></section>")
+
+    parts.append(_pillar_growth(history))
+    parts.append(_pillar_profit(history))
+    parts.append(_pillar_cash(history))
+    parts.append(_pillar_strength(history))
+    parts.append(_pillar_value(history, name))
+
+    parts.append('<section id="risks"><h2>Key Business Risks (from latest 10-K)</h2><ul>')
+    for risk in key_risks(history.filing_text):
+        parts.append(
+            f'<li>{html.escape(risk)} <a href="{href}">Item 1A on sec.gov</a></li>'
+        )
+    parts.append("</ul></section>")
+    issue = html.escape(ISSUE_URL, quote=True)
+    parts.append(
+        f'<footer class="report-foot"><p><a href="{issue}" target="_blank" rel="noopener">'
+        "Report an error</a></p></footer>"
+    )
+    return "\n".join(parts)
+
+
+def _pillar_growth(history: History) -> str:
+    latest = history.latest
+    first = history.years[0] if history.years else None
+    prior = history.years[-2] if len(history.years) >= 2 else None
+    body = ['<section class="pillar" id="growth"><h2>Growth</h2>']
+    if latest and latest.revenue:
+        yoy = None
+        cagr = None
+        pill = ""
+        if prior and prior.revenue:
+            yoy = _pct(latest.revenue.value, prior.revenue.value)
+        n = len(history.years) - 1
+        if first and first.revenue and n > 0:
+            cagr = _cagr(first.revenue.value, latest.revenue.value, n)
+        change = cagr if cagr is not None and n >= 2 else yoy
+        basis = "multi-year CAGR" if cagr is not None and n >= 2 else "YoY"
+        if change is not None:
+            pill = _pill(growth_pill(change), basis)
+        yoy_text = f"{yoy}% YoY" if yoy is not None else "YoY not available"
+        cagr_text = f"{cagr}% CAGR" if cagr is not None else "CAGR not available"
+        body.append(
+            _metric(
+                "Sales growth",
+                "Revenue",
+                "Sales for the year, compared with the prior year and the multi-year rate.",
+                _link(latest.revenue),
+                pill,
+                _how(
+                    "YoY = (current − prior) / abs(prior); CAGR uses the first and latest year",
+                    f"{_link(latest.revenue)}; {yoy_text}; {cagr_text}",
+                    latest.revenue.href,
+                ),
+            )
+        )
+    if latest and (latest.diluted_eps or latest.net_income):
+        amount = latest.diluted_eps or latest.net_income
+        pill = ""
+        if prior and latest.diluted_eps and prior.diluted_eps:
+            change = _pct(latest.diluted_eps.value, prior.diluted_eps.value)
+            if change is not None:
+                pill = _pill(growth_pill(change), "YoY")
+        body.append(
+            _metric(
+                "Profit per share",
+                "Diluted EPS",
+                "Earnings attributed to each diluted share, with net income as the dollar total.",
+                _link(amount) + (f" · Net income {_link(latest.net_income)}" if latest.net_income else ""),
+                pill,
+                _how(
+                    "Diluted EPS as tagged; YoY = (current − prior) / abs(prior)",
+                    _link(amount),
+                    amount.href,
+                ),
+            )
+        )
+    body.append(bar_chart(history))
+    body.append("</section>")
+    return "\n".join(body)
+
+
+def _pillar_profit(history: History) -> str:
+    latest = history.latest
+    first = history.years[0] if history.years else None
+    prior = history.years[-2] if len(history.years) >= 2 else None
+    body = ['<section class="pillar" id="profit"><h2>Profitability</h2>']
+    specs = (
+        ("Profit after production costs", "Gross margin", "gross_profit"),
+        ("Profit from core operations", "Operating margin", "operating_income"),
+        ("Final profit kept", "Net margin", "net_income"),
+    )
+    years = max(len(history.years) - 1, 1)
+    for plain, term, field in specs:
+        if not latest:
+            continue
+        now = _margin(getattr(latest, field), latest.revenue)
+        if now is None:
+            continue
+        start = _margin(getattr(first, field), first.revenue) if first else None
+        yoy_base = _margin(getattr(prior, field), prior.revenue) if prior else None
+        if start is not None and len(history.years) > 2:
+            annual = ((now - start) / Decimal(years)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+            label, basis = margin_pill(annual, years=years)
+        elif yoy_base is not None:
+            label, basis = margin_pill(now - yoy_base, years=1)
+        else:
+            label, basis = "Flat", "YoY"
+        body.append(
+            _metric(
+                plain,
+                term,
+                "This margin is the named profit divided by revenue for the same year.",
+                html.escape(f"{now}%"),
+                _pill(label, basis),
+                _how(
+                    f"{term} = {field.replace('_', ' ')} / revenue",
+                    f"{now}% in {latest.fy}; basis {basis}",
+                    latest.revenue.href if latest.revenue else latest.source_url,
+                ),
+            )
+        )
+    extra = []
+    if latest and latest.net_income and latest.equity and latest.equity.value != 0:
+        roe = (latest.net_income.value / latest.equity.value * Decimal("100")).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP
+        )
+        extra.append(
+            _metric(
+                "Profit on equity",
+                "ROE",
+                "Net income divided by shareholders' equity.",
+                html.escape(f"{roe}%"),
+                _pill(sign_pill(roe), "sign"),
+                _how("ROE = net income / equity", f"{roe}%", latest.equity.href),
+            )
+        )
+    if extra:
+        body.append(
+            '<details class="more"><summary>More numbers in this section</summary>'
+            + "".join(extra)
+            + "</details>"
+        )
+    else:
+        body.append(
+            '<details class="more"><summary>More numbers in this section</summary>'
+            "<p>Return on equity needs net income and equity for the same year.</p>"
+            "</details>"
+        )
+    body.append(line_chart(history))
+    body.append("</section>")
+    return "\n".join(body)
+
+
+def _pillar_cash(history: History) -> str:
+    latest = history.latest
+    prior = history.years[-2] if len(history.years) >= 2 else None
+    body = ['<section class="pillar" id="cash"><h2>Cash Generation</h2>']
+    if latest and latest.fcf:
+        body.append(
+            _metric(
+                "Cash left over",
+                "Free cash flow",
+                "Operating cash flow minus cash spent on property and equipment.",
+                _link(latest.fcf, _shown_fcf(latest)),
+                _pill(sign_pill(latest.fcf.value), "sign"),
+                _how(
+                    "Free cash flow = operating cash flow − capital spending",
+                    f"OCF {_link(latest.operating_cash_flow)}; capex {_link(latest.capex)}",
+                    latest.fcf.href,
+                ),
+            )
+        )
+    if latest and latest.operating_cash_flow and latest.net_income and latest.net_income.value != 0:
+        conv = (latest.operating_cash_flow.value / latest.net_income.value).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        body.append(
+            _metric(
+                "Cash vs. reported profit",
+                "Cash conversion — OCF vs. Net Income",
+                "Operating cash flow divided by net income for the same year.",
+                html.escape(f"{conv}x"),
+                _pill(sign_pill(latest.operating_cash_flow.value), "sign"),
+                _how(
+                    "Cash conversion = operating cash flow / net income",
+                    f"OCF {_link(latest.operating_cash_flow)}; net income {_link(latest.net_income)}",
+                    latest.operating_cash_flow.href,
+                ),
+            )
+        )
+    if latest and latest.diluted_shares:
+        pill = ""
+        if prior and prior.diluted_shares:
+            change = _pct(latest.diluted_shares.value, prior.diluted_shares.value)
+            if change is not None:
+                pill = _pill(share_pill(change), "YoY")
+        body.append(
+            _metric(
+                "Share count trend",
+                "Diluted average shares",
+                "Average diluted shares used for the year's earnings per share.",
+                _link(latest.diluted_shares),
+                pill,
+                _how(
+                    "YoY change in diluted average shares",
+                    _link(latest.diluted_shares),
+                    latest.diluted_shares.href,
+                ),
+            )
+        )
+    extra = ""
+    if latest and latest.fcf and latest.revenue and latest.revenue.value != 0:
+        margin = (latest.fcf.value / latest.revenue.value * Decimal("100")).quantize(
+            Decimal("0.1"), rounding=ROUND_HALF_UP
+        )
+        extra = _metric(
+            "Cash left as a share of sales",
+            "FCF Margin",
+            "Free cash flow divided by revenue.",
+            html.escape(f"{margin}%"),
+            _pill(sign_pill(margin), "sign"),
+            _how("FCF margin = free cash flow / revenue", f"{margin}%", latest.fcf.href),
+        )
+    body.append(
+        '<details class="more"><summary>More numbers in this section</summary>'
+        + (extra or "<p>Free cash flow margin needs free cash flow and revenue.</p>")
+        + "</details>"
+    )
+    body.append("</section>")
+    return "\n".join(body)
+
+
+def _shown_fcf(year: YearRow) -> str:
+    if year.fcf is None:
+        return ""
+    value = year.fcf.value
+    sign = "−" if value < 0 else ""
+    return f"{sign}${abs(value):,.0f} million"
+
+
+def _pillar_strength(history: History) -> str:
+    latest = history.latest
+    prior = history.years[-2] if len(history.years) >= 2 else None
+    body = ['<section class="pillar" id="strength"><h2>Financial Strength (Balance Sheet)</h2>']
+    if latest and latest.cash and latest.debt:
+        cash = _usd_millions(latest.cash) or Decimal("0")
+        debt = _usd_millions(latest.debt) or Decimal("0")
+        body.append(
+            _metric(
+                "Cash vs. long-term debt",
+                "Net cash / Net debt",
+                "Cash and cash equivalents compared with long-term debt.",
+                f"{_link(latest.cash)} vs {_link(latest.debt)}",
+                _pill(cash_debt_pill(cash, debt), "Cash ≥ Debt or Debt > Cash"),
+                _how(
+                    "Net cash when cash ≥ debt; net debt when debt > cash",
+                    f"cash {_link(latest.cash)}; debt {_link(latest.debt)}",
+                    latest.cash.href,
+                ),
+            )
+        )
+    if latest and latest.debt and latest.equity and latest.equity.value != 0:
+        ratio = (latest.debt.value / latest.equity.value).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        pill = ""
+        if prior and prior.debt and prior.equity and prior.equity.value != 0:
+            prior_ratio = prior.debt.value / prior.equity.value
+            change = _pct(ratio, prior_ratio)
+            if change is not None:
+                pill = _pill(debt_equity_pill(change), "YoY")
+        body.append(
+            _metric(
+                "Debt compared to equity",
+                "Debt-to-equity",
+                "Long-term debt divided by shareholders' equity.",
+                html.escape(f"{ratio}x"),
+                pill,
+                _how(
+                    "Debt-to-equity = long-term debt / equity",
+                    f"debt {_link(latest.debt)}; equity {_link(latest.equity)}",
+                    latest.debt.href,
+                ),
+            )
+        )
+    extras = []
+    if latest and latest.operating_income and latest.interest and latest.interest.value != 0:
+        cover = (latest.operating_income.value / abs(latest.interest.value)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        extras.append(
+            _metric(
+                "Profit compared with interest",
+                "Interest Coverage",
+                "Operating income divided by interest expense.",
+                html.escape(f"{cover}x"),
+                "",
+                _how(
+                    "Interest coverage = operating income / interest expense",
+                    f"{cover}x",
+                    latest.operating_income.href,
+                ),
+            )
+        )
+    if latest and latest.current_assets and latest.current_liabilities and latest.current_liabilities.value != 0:
+        ratio = (latest.current_assets.value / latest.current_liabilities.value).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        extras.append(
+            _metric(
+                "Short-term bills coverage",
+                "Current ratio",
+                "Current assets divided by current liabilities.",
+                html.escape(f"{ratio}x"),
+                _pill(growth_pill(Decimal("0")), "level"),
+                _how(
+                    "Current ratio = current assets / current liabilities",
+                    f"{_link(latest.current_assets)} / {_link(latest.current_liabilities)}",
+                    latest.current_assets.href,
+                ),
+            )
+        )
+    body.append(
+        '<details class="more"><summary>More numbers in this section</summary>'
+        + ("".join(extras) or "<p>Interest coverage and the current ratio need the matching tags.</p>")
+        + "</details>"
+    )
+    body.append(debt_chart(history))
+    body.append("</section>")
+    return "\n".join(body)
+
+
+def _pillar_value(history: History, company: str) -> str:
+    latest = history.latest
+    fy = latest.fy if latest else "the latest year"
+    form_name = "Form 10-Q" if history.form == "10-Q" else "Form 10-K"
+    payload = {
+        "eps": str(latest.diluted_eps.value) if latest and latest.diluted_eps else "",
+        "shares": str(latest.period_end_shares.value) if latest and latest.period_end_shares else "",
+        "shares_unit": latest.period_end_shares.unit if latest and latest.period_end_shares else "shares",
+        "fcf": str(latest.fcf.value) if latest and latest.fcf else "",
+        "revenue": str(latest.revenue.value) if latest and latest.revenue else "",
+        "ni": str(latest.net_income.value) if latest and latest.net_income else "",
+        "fy": fy,
+        "ni_shown": _shown_fcf_like(latest.net_income) if latest else "",
+    }
+    blob = html.escape(json.dumps(payload), quote=True)
+    empty = (
+        f"Optional: enter any share price above to see Market Cap, P/E, P/FCF, and Price/Sales "
+        f"using {html.escape(company)}'s {html.escape(fy)} {html.escape(form_name)} figures. "
+        "Pillars 1–4 do not need a share price."
+    )
+    return (
+        '<section class="pillar" id="valuation"><h2>Valuation Context</h2>'
+        '<p><label for="share-price">Enter a share price to see ratios</label></p>'
+        '<p><input id="share-price" name="share-price" inputmode="decimal" autocomplete="off"></p>'
+        f'<p class="price-label">{html.escape(PRICE_LABEL)}</p>'
+        f'<p id="price-empty">{empty}</p>'
+        '<div id="price-out" hidden></div>'
+        f'<script type="application/json" id="price-inputs">{blob}</script>'
+        "<script>"
+        "(function(){"
+        "var box=document.getElementById('share-price');"
+        "var out=document.getElementById('price-out');"
+        "var empty=document.getElementById('price-empty');"
+        "var raw=document.getElementById('price-inputs');"
+        "if(!box||!out||!raw)return;"
+        "var data=JSON.parse(raw.textContent);"
+        "function num(v){var n=parseFloat(v);return isFinite(n)?n:null;}"
+        "function show(){"
+        "var price=num(box.value);"
+        "if(!price||price<=0){out.hidden=true;if(empty)empty.hidden=false;return;}"
+        "if(empty)empty.hidden=true;out.hidden=false;"
+        "var shares=num(data.shares)||0;"
+        "if((data.shares_unit||'').indexOf('thousand')!==-1)shares=shares*1000;"
+        "if((data.shares_unit||'').indexOf('million')!==-1)shares=shares*1000000;"
+        "if((data.shares_unit||'').indexOf('billion')!==-1)shares=shares*1000000000;"
+        "var cap=price*shares;"
+        "var html='<p>Market value (Market cap): $'+cap.toLocaleString()+'</p>';"
+        "var eps=num(data.eps);var ni=num(data.ni);"
+        "if(!eps||eps<=0|| (ni!==null && ni<=0)){"
+        "html+='<p>Net income was '+(data.ni_shown||'')+' in '+data.fy+', so Price-to-Earnings (P/E) is not meaningful and is not calculated. Price-to-Sales and cash-flow figures remain available below.</p>';"
+        "}else{html+='<p>Price per $1 of profit (P/E): '+(price/eps).toFixed(2)+'</p>';}"
+        "var fcf=num(data.fcf);var rev=num(data.revenue);"
+        "if(!fcf||fcf<=0){html+='<p>Free cash flow is not above zero, so Price per $1 of free cash flow (P/FCF) is not calculated.</p>';}"
+        "else{html+='<p>Price per $1 of free cash flow (P/FCF): '+(cap/(fcf*1000000)).toFixed(2)+'</p>';}"
+        "if(rev){html+='<p>Price per $1 of sales (Price/Sales): '+(cap/(rev*1000000)).toFixed(2)+'</p>';}"
+        "out.innerHTML=html;"
+        "}"
+        "box.addEventListener('input',show);"
+        "})();"
+        "</script>"
+        "</section>"
+    )
+
+
+def _shown_fcf_like(amount) -> str:
+    if amount is None:
+        return ""
+    value = _usd_millions(amount)
+    if value is None:
+        value = amount.value
+    if value < 0:
+        return f"−${abs(value):,.0f} million"
+    return f"${value:,.0f} million"

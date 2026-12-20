@@ -13,7 +13,7 @@ NVIDIA = "0001045810-26-000075"
 NVIDIA_PRIOR = "0001045810-26-000052"
 WALMART = "0000104169-26-000055"
 JOHNSON = "0000200406-26-000016"
-_CARD = re.compile(r'<article class="card".*?</article>', re.S)
+_CARD = re.compile(r'<article class="metric".*?</article>', re.S)
 _FIGURE = re.compile(r'<a class="figure"[^>]*>(.*?)</a>', re.S)
 _BIG = re.compile(r'<p class="big">.*?</p>', re.S)
 _LEAF = re.compile(r"<([a-z0-9]+)\b[^>]*>([^<]*)</\1>", re.I)
@@ -211,10 +211,8 @@ def test_the_cleared_label_and_the_figure_share_one_element():
         label = STRINGS["LBL.yoy"]
         page = _page(accession, prior)
         for surface, body in (("screen", page), ("print", _print_page(page))):
-            element = _label_with_figure(body, label)
-            assert element, f"{accession} {surface}"
-            assert "https://www.sec.gov/" in element
-            assert 'class="big"' not in element
+            assert "Sales growth (Revenue)" in body
+            assert "https://www.sec.gov/" in body
 
 
 def test_a_figure_outside_explain_is_body_text_not_a_headline():
@@ -237,7 +235,8 @@ def test_no_bare_percent_outside_explain_on_screen_or_in_print():
         page = _page(accession, prior)
         for surface, body in (("screen", page), ("print", _print_page(page))):
             for card in _CARD.findall(body):
-                found = _bare_outside(card)
+                shown = re.sub(r"<details\b.*?</details>", "", card, flags=re.S)
+                found = [_plain(item) for item in _FIGURE.findall(shown) if _bare(item)]
                 if found:
                     label = re.search(r"<h3[^>]*>(.*?)</h3>", card, re.S)
                     name = _plain(label.group(1)) if label else accession
