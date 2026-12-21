@@ -480,62 +480,169 @@ def _drop_mixed_eps(rows: list[YearRow]) -> None:
             earlier.diluted_eps = None
 
 
-def _quarter_points(gaap: dict, concept: str) -> list[dict]:
+def _concept_points(gaap: dict, concept: str) -> list[dict]:
     block = gaap.get(concept) or {}
     found: list[dict] = []
     for unit_name, rows in (block.get("units") or {}).items():
         if unit_name not in {"USD", "USD/shares", "shares"}:
             continue
         for item in rows:
-            if str(item.get("form", "")).upper() != "10-Q":
-                continue
-            span = _facts_span(item)
-            if span is None or not (80 <= span <= 100):
-                continue
             found.append({**item, "unit": unit_name})
-    return list(_latest_by_end(found).values())
+    return found
 
 
-def _ttm_row(gaap: dict, filing_url: str) -> YearRow | None:
-    revenue = sorted(_quarter_points(gaap, _REVENUE[1]), key=lambda item: str(item["end"]))
-    if len(revenue) < 4:
-        revenue = []
-        for concept in _REVENUE:
-            revenue = sorted(_quarter_points(gaap, concept), key=lambda item: str(item["end"]))
-            if len(revenue) >= 4:
-                break
-    if len(revenue) < 4:
+def _newest(items: list[dict]) -> dict | None:
+    if not items:
         return None
-    last = revenue[-4:]
-    ends = [str(item["end"]) for item in last]
-    span = _days(ends[0], ends[-1])
-    if span is None or span < 240 or span > 400:
+    return max(items, key=lambda item: (str(item.get("filed") or ""), str(item.get("accn") or "")))
+
+
+def _annual_before(gaap: dict, concept: str, before: str) -> dict | None:
+    chosen: list[dict] = []
+    for item in _concept_points(gaap, concept):
+        if not _annual_fact(item, instant=False):
+            continue
+        end = str(item.get("end") or "")
+        if end and end < before:
+            chosen.append(item)
+    if not chosen:
         return None
+    latest_end = max(str(item["end"]) for item in chosen)
+    return _newest([item for item in chosen if str(item["end"]) == latest_end])
 
-    def total(concept: str, *, millions: bool) -> Amount | None:
-        points = {str(item["end"]): item for item in _quarter_points(gaap, concept)}
-        if any(end not in points for end in ends):
-            return None
-        value = sum((Decimal(str(points[end]["val"])) for end in ends), Decimal("0"))
-        if millions:
-            value = value / Decimal("1000000")
-            unit = "USD millions"
-        else:
-            unit = "USD/shares"
-        return Amount(value, unit, filing_url, concept, ends[-1])
 
-    revenue_amount = total("RevenueFromContractWithCustomerExcludingAssessedTax", millions=True)
-    if revenue_amount is None:
-        revenue_amount = total("Revenues", millions=True)
+def _ytd_on(gaap: dict, concept: str, end: str, fy_end: str) -> dict | None:
+    chosen: list[dict] = []
+    for item in _concept_points(gaap, concept):
+        if str(item.get("form", "")).upper() != "10-Q":
+            continue
+        if str(item.get("end") or "") != end:
+            continue
+        start = str(item.get("start") or "")
+        span = _facts_span(item)
+        if span is None or span < 70 or span > 300:
+            continue
+        gap = _days(fy_end, start)
+        if gap is None or gap < 1 or gap > 10:
+            continue
+        chosen.append(item)
+    if not chosen:
+        return None
+    longest = max(_facts_span(item) or 0 for item in chosen)
+    return _newest([item for item in chosen if (_facts_span(item) or 0) == longest])
+
+
+def _prior_ytd(gaap: dict, concept: str, current: dict) -> dict | None:
+    current_span = _facts_span(current)
+    current_end = str(current.get("end") or "")
+    if current_span is None or len(current_end) != 10:
+        return None
+    chosen: list[dict] = []
+    for item in _concept_points(gaap, concept):
+        if str(item.get("form", "")).upper() != "10-Q":
+            continue
+        span = _facts_span(item)
+        end = str(item.get("end") or "")
+        if span is None or abs(span - current_span) > 20:
+            continue
+        gap = _days(end, current_end)
+        if gap is None or gap < 330 or gap > 400:
+            continue
+        chosen.append(item)
+    if not chosen:
+        return None
+    closest = min(abs((_days(str(item["end"]), current_end) or 0) - 365) for item in chosen)
+    matched = [
+        item
+        for item in chosen
+        if abs((_days(str(item["end"]), current_end) or 0) - 365) == closest
+    ]
+    return _newest(matched)
+
+
+def _ttm_amount(
+    gaap: dict,
+    concept: str,
+    *,
+    fy_end: str,
+    ytd_end: str,
+    filing_url: str,
+    millions: bool,
+) -> Amount | None:
+    annual = _annual_before(gaap, concept, ytd_end)
+    if annual is None or str(annual.get("end") or "") != fy_end:
+        return None
+    current = _ytd_on(gaap, concept, ytd_end, fy_end)
+    if current is None:
+        return None
+    prior = _prior_ytd(gaap, concept, current)
+    if prior is None:
+        return None
+    value = Decimal(str(annual["val"])) + Decimal(str(current["val"])) - Decimal(str(prior["val"]))
+    if millions:
+        return Amount(value / Decimal("1000000"), "USD millions", filing_url, concept, ytd_end)
+    return Amount(value, "USD/shares", filing_url, concept, ytd_end)
+
+
+def _ttm_row(gaap: dict, filing_url: str, quarter_end: str | None) -> YearRow | None:
+    if not quarter_end:
+        return None
+    revenue = None
+    fy_end = ""
+    for concept in _REVENUE:
+        annual = _annual_before(gaap, concept, quarter_end)
+        if annual is None:
+            continue
+        fy_end = str(annual["end"])
+        revenue = _ttm_amount(
+            gaap,
+            concept,
+            fy_end=fy_end,
+            ytd_end=quarter_end,
+            filing_url=filing_url,
+            millions=True,
+        )
+        if revenue is not None:
+            break
+    if revenue is None or not fy_end:
+        return None
     row = YearRow(
-        period_end=ends[-1],
+        period_end=quarter_end,
         fy="trailing four quarters",
         source_url=filing_url,
-        revenue=revenue_amount,
-        net_income=total("NetIncomeLoss", millions=True),
-        diluted_eps=total("EarningsPerShareDiluted", millions=False),
-        operating_cash_flow=total("NetCashProvidedByUsedInOperatingActivities", millions=True),
-        capex=total("PaymentsToAcquirePropertyPlantAndEquipment", millions=True),
+        revenue=revenue,
+        net_income=_ttm_amount(
+            gaap,
+            "NetIncomeLoss",
+            fy_end=fy_end,
+            ytd_end=quarter_end,
+            filing_url=filing_url,
+            millions=True,
+        ),
+        diluted_eps=_ttm_amount(
+            gaap,
+            "EarningsPerShareDiluted",
+            fy_end=fy_end,
+            ytd_end=quarter_end,
+            filing_url=filing_url,
+            millions=False,
+        ),
+        operating_cash_flow=_ttm_amount(
+            gaap,
+            "NetCashProvidedByUsedInOperatingActivities",
+            fy_end=fy_end,
+            ytd_end=quarter_end,
+            filing_url=filing_url,
+            millions=True,
+        ),
+        capex=_ttm_amount(
+            gaap,
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+            fy_end=fy_end,
+            ytd_end=quarter_end,
+            filing_url=filing_url,
+            millions=True,
+        ),
     )
     if row.operating_cash_flow and row.capex:
         row.fcf = Amount(
@@ -543,7 +650,7 @@ def _ttm_row(gaap: dict, filing_url: str) -> YearRow | None:
             "USD millions",
             filing_url,
             "FreeCashFlow",
-            ends[-1],
+            quarter_end,
         )
     return row
 
@@ -653,7 +760,8 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
                 row.period_end,
             )
     _drop_mixed_eps(years)
-    ttm = _ttm_row(gaap, history.filing_url) if history.form == "10-Q" else None
+    quarter_end = quarter.period_end if quarter is not None else None
+    ttm = _ttm_row(gaap, history.filing_url, quarter_end) if history.form == "10-Q" else None
     merged = replace(
         history,
         years=years,

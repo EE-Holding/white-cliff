@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from decimal import Decimal
 from pathlib import Path
+
+import pytest
 
 from white_cliff.history import History, YearRow, history_from_filing, merge_companyfacts
 from white_cliff.history import Amount
@@ -20,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PINNED = ROOT / "pinned" / "filings"
 NVDA_Q = "0001045810-26-000075"
 FACTS = ROOT / "tests" / "fixtures" / "companyfacts" / "nvda_10q_mix.json"
+TTM_FACTS = ROOT / "tests" / "fixtures" / "companyfacts" / "nvda_10q_ttm.json"
 
 
 def _amount(value: str, unit: str, end: str = "2026-01-25") -> Amount:
@@ -220,3 +224,136 @@ def test_failed_companyfacts_merge_leaves_a_note():
     assert history.facts_note
     page = render_report(history, company=filing.filer, filing_url=filing.url)
     assert history.facts_note in page
+
+
+def test_ttm_uses_latest_10k_plus_current_ytd_minus_prior_ytd():
+    filing = load_directory(PINNED / NVDA_Q)
+    history = merge_companyfacts(
+        history_from_filing(filing),
+        json.loads(TTM_FACTS.read_text(encoding="utf-8")),
+        cik=filing.cik,
+    )
+    assert history.ttm is not None
+    assert history.ttm.revenue is not None
+    assert history.ttm.net_income is not None
+    assert history.ttm.diluted_eps is not None
+    assert history.ttm.revenue.value == Decimal("302970")
+    assert history.ttm.net_income.value == Decimal("192880")
+    assert history.ttm.diluted_eps.value == Decimal("7.91")
+    assert history.ttm.revenue.value != Decimal("350686")
+    page = _page(filing, history)
+    blob = re.search(r'id="price-inputs">(.*?)</script>', page)
+    assert blob is not None
+    data = json.loads(blob.group(1))
+    assert Decimal(data["eps"]) == Decimal("7.91")
+    assert Decimal(data["revenue"]) == Decimal("302970")
+    assert "trailing four quarters" in data["fy"]
+
+
+def test_valuation_json_parses_without_html_entities():
+    filing = load_directory(PINNED / "0000320193-26-000026")
+    page = _page(filing)
+    blob = re.search(r'id="price-inputs">(.*?)</script>', page)
+    assert blob is not None
+    assert "&quot;" not in blob.group(1)
+    assert "<" not in blob.group(1)
+    data = json.loads(blob.group(1))
+    assert data["eps"] == "8.98"
+    assert data["annual"] is True
+
+
+def test_share_price_calculator_shows_path_a_ratios(tmp_path):
+    from tests.test_desktop_app import _chrome_binary, _chrome_page, _eval
+    from white_cliff.valuation import PRICE_LABEL
+
+    binary = _chrome_binary()
+    if binary is None:
+        pytest.skip("chrome is not installed")
+    filing = load_directory(PINNED / "0000320193-26-000026")
+    html_path = tmp_path / "result.html"
+    html_path.write_text(_page(filing), encoding="utf-8")
+    chrome, stderr_file, page = _chrome_page(binary, tmp_path / "profile", tmp_path / "chrome.txt")
+    try:
+        page.call("Page.enable")
+        page.call("Runtime.enable")
+        page.call("Page.navigate", {"url": html_path.as_uri()})
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if _eval(page, "document.getElementById('share-price') !== null"):
+                break
+            time.sleep(0.05)
+        shown = _eval(
+            page,
+            """(() => {
+              const box = document.getElementById('share-price');
+              const out = document.getElementById('price-out');
+              box.value = '100';
+              box.dispatchEvent(new Event('input', {bubbles: true}));
+              const text = out ? out.innerText : '';
+              return {
+                hidden: out ? out.hidden : true,
+                text,
+                label: document.body.innerText.includes(%s)
+              };
+            })()"""
+            % json.dumps(PRICE_LABEL),
+        )
+    finally:
+        page.close()
+        chrome.kill()
+        chrome.wait(timeout=5)
+        if not stderr_file.closed:
+            stderr_file.close()
+    assert shown["hidden"] is False
+    assert "Market cap" in shown["text"] or "Market Cap" in shown["text"]
+    assert "P/E" in shown["text"]
+    assert "P/FCF" in shown["text"]
+    assert "Price/Sales" in shown["text"]
+    assert shown["label"] is True
+    assert PRICE_LABEL in _page(filing)
+
+
+def test_10q_snapshot_calls_the_filing_a_quarterly_report():
+    filing = load_directory(PINNED / NVDA_Q)
+    page = _page(filing)
+    snapshot = page.split('id="snapshot"', 1)[1].split("</section>", 1)[0]
+    assert "Quarter ended" in snapshot
+    assert "quarterly report" in snapshot
+    assert "figures below come from that annual report" not in snapshot
+    apple = load_directory(PINNED / "0000320193-26-000026")
+    annual = _page(apple)
+    annual_snap = annual.split('id="snapshot"', 1)[1].split("</section>", 1)[0]
+    if "figures below come from that" in annual_snap:
+        assert "annual report" in annual_snap
+        assert "quarterly report" not in annual_snap
+
+
+def test_missing_older_diluted_eps_says_not_available():
+    early = YearRow(
+        period_end="2022-01-30",
+        fy="FY2022",
+        source_url="https://www.sec.gov/",
+        revenue=_amount("26914", "USD millions", "2022-01-30"),
+        net_income=_amount("9752", "USD millions", "2022-01-30"),
+        diluted_eps=None,
+    )
+    late = YearRow(
+        period_end="2023-01-29",
+        fy="FY2023",
+        source_url="https://www.sec.gov/",
+        revenue=_amount("26974", "USD millions", "2023-01-29"),
+        net_income=_amount("4368", "USD millions", "2023-01-29"),
+        diluted_eps=_amount("0.17", "USD/shares", "2023-01-29"),
+    )
+    page = render_report(
+        History(years=[early, late], form="10-K", filing_url="https://www.sec.gov/"),
+        company="NVIDIA",
+        filing_url="https://www.sec.gov/",
+    )
+    assert "FY2022" in page
+    assert "not available" in page
+    assert "FY2022" in page.split("not available", 1)[0][-80:] or "Diluted EPS" in page
+    growth = page.split('id="growth"', 1)[1].split('id="profit"', 1)[0]
+    assert "FY2022" in growth
+    assert "not available" in growth
+    assert "0.17" in growth

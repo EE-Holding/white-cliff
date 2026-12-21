@@ -117,7 +117,7 @@ def render_report(history: History, *, company: str, filing_url: str) -> str:
     latest = history.latest
     summary = summary_for(history)
     name = company or history.company or "This company"
-    description = business_description(history.filing_text, name)
+    description = business_description(history.filing_text, name, history.form)
     source = filing_url or history.filing_url
     parts: list[str] = []
     parts.append('<section class="snapshot" id="snapshot">')
@@ -247,6 +247,17 @@ def _pillar_growth(history: History) -> str:
                 ),
             )
         )
+    annual_rows = [year for year in history.years if year.fy.startswith("FY")]
+    if annual_rows:
+        bits = ['<ul class="eps-years">']
+        for year in annual_rows:
+            if year.diluted_eps is None:
+                shown = "not available"
+            else:
+                shown = _link(year.diluted_eps)
+            bits.append(f"<li>{html.escape(year.fy)}: Diluted EPS {shown}</li>")
+        bits.append("</ul>")
+        body.append("".join(bits))
     body.append(bar_chart(history))
     body.append("</section>")
     return "\n".join(body)
@@ -535,7 +546,12 @@ def _pillar_value(history: History, company: str) -> str:
         "annual": annual_ok,
         "ni_shown": _shown_fcf_like(basis.net_income) if annual_ok and basis else "",
     }
-    blob = html.escape(json.dumps(payload), quote=True)
+    blob = (
+        json.dumps(payload)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
     if annual_ok:
         form_name = "Form 10-K" if history.form != "10-Q" else "annual"
         empty = (

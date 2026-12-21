@@ -77,7 +77,7 @@ def _usable(sentence: str) -> bool:
     return True
 
 
-def business_description(raw: str, company: str) -> str:
+def business_description(raw: str, company: str, form: str = "10-K") -> str:
     text = filing_text(raw)
     section = _section(text, r"Item\s+1\.\s*Business", r"Item\s+1A")
     sentences = [item for item in _sentences(section) if _usable(item)]
@@ -98,6 +98,11 @@ def business_description(raw: str, company: str) -> str:
         picked = rewritten
     if not picked:
         name = company or "This company"
+        if form == "10-Q":
+            return (
+                f"{name} describes its business in Item 1 of the latest Form 10-Q. "
+                "The figures below come from that quarterly report and earlier reports on sec.gov."
+            )
         return (
             f"{name} describes its business in Item 1 of the latest Form 10-K. "
             "The figures below come from that annual report and earlier annual reports on sec.gov."
