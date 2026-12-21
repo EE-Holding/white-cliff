@@ -1641,6 +1641,53 @@ def test_a_missing_loading_panel_reports_the_page_state(tmp_path, monkeypatch):
     assert "requestSubmit" in order
 
 
+def test_a_silicon_shot_keeps_the_prepared_view(tmp_path, monkeypatch):
+    """The 1100 picture is taken after the prepare step, not from the top of the page again."""
+    driver = _driver()
+    monkeypatch.setattr(driver, "_intel", lambda: False)
+    order = []
+    row = bytes([255, 255, 255] * 1100)
+    picture = driver._png_bytes(1100, 8, 2, 8, [row] * 8)
+
+    class Page:
+        ws_url = "ws://silicon"
+
+        def call(self, method, params=None, timeout=None):
+            params = params or {}
+            if method == "Runtime.evaluate":
+                expression = params.get("expression", "")
+                if "scrollTo(0, 0)" in expression:
+                    order.append("top")
+                elif "scrollBy(0, 24)" in expression:
+                    order.append("prepare")
+                return {"result": {"value": 1100}}
+            if method == "Page.getLayoutMetrics":
+                return {"cssLayoutViewport": {"clientWidth": 1100}}
+            if method == "Page.captureScreenshot":
+                order.append("capture")
+                raw = __import__("base64").b64encode(picture).decode("ascii")
+                return {"data": raw}
+            return {}
+
+        def close(self):
+            order.append("close")
+
+    def prepare(shot):
+        driver._eval(shot, "window.scrollBy(0, 24)")
+
+    path = driver._shot(
+        Page(),
+        tmp_path,
+        "smoke-arm64-8-result-1100.png",
+        width=1100,
+        height=2200,
+        full=True,
+        prepare=prepare,
+    )
+    assert path.read_bytes() == picture
+    assert order.index("top") < order.index("prepare") < order.index("capture")
+
+
 def test_the_settled_pair_is_not_exempt(tmp_path):
     """The 1100 result is not allowed to be a copy of the first result picture."""
     driver = _driver()
@@ -1676,6 +1723,9 @@ def test_smoke_driver_clicks_save_and_explain(monkeypatch, tmp_path):
     driver = _driver()
     if driver.chrome_binary() is None:
         pytest.skip("chrome is not installed")
+    # The desktop fixture marks the platform as a Mac. Keep this drive on the
+    # Apple silicon capture path, which photographs the open window.
+    monkeypatch.setattr(driver, "_intel", lambda: False)
     transport = _Transport()
     transport.hold = driver._sec_hold.wait_url
     app = _app(monkeypatch, tmp_path, transport)

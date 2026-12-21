@@ -1302,6 +1302,8 @@ def _shot(
                 "Runtime.evaluate",
                 {"expression": "window.scrollTo(0, 0)", "returnByValue": True},
             )
+            if prepare is not None:
+                prepare(fresh)
             if full and not _wide(fresh, width):
                 seen = _css_width(fresh)
                 raise PageError(f"the window stayed at {seen}, wanted {width}")
@@ -2545,7 +2547,7 @@ def drive(
         if not _intel():
             _print_preview(page, out_dir, shot=print_shot)
         _fit(page, 1100, 2200)
-        _layout(page, columns=1, width=None)
+        _layout(page, columns=1, width=760)
         _shot(
             page,
             out_dir,
