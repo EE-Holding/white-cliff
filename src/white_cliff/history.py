@@ -389,7 +389,7 @@ def history_from_parts(
             row.fcf = Amount(
                 value=ocf - spent,
                 unit="USD millions",
-                href=row.operating_cash_flow.href if row.operating_cash_flow else filing_url,
+                href="",
                 concept="FreeCashFlow",
                 period_end=end,
             )
@@ -648,7 +648,7 @@ def _ttm_row(gaap: dict, filing_url: str, quarter_end: str | None) -> YearRow | 
         row.fcf = Amount(
             row.operating_cash_flow.value - abs(row.capex.value),
             "USD millions",
-            filing_url,
+            "",
             "FreeCashFlow",
             quarter_end,
         )
@@ -755,7 +755,7 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
             row.fcf = Amount(
                 ocf - abs(capex),
                 "USD millions",
-                row.operating_cash_flow.href if row.operating_cash_flow else row.source_url,
+                "",
                 "FreeCashFlow",
                 row.period_end,
             )
@@ -770,6 +770,142 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
         ttm=ttm,
     )
     return normalize_history(merged)
+
+
+_FIELD_CONCEPTS = {
+    "revenue": _REVENUE,
+    "gross_profit": ("GrossProfit",),
+    "operating_income": ("OperatingIncomeLoss",),
+    "net_income": ("NetIncomeLoss",),
+    "diluted_eps": ("EarningsPerShareDiluted",),
+    "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",),
+    "capex": (
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PaymentsToAcquireProductiveAssets",
+    ),
+    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+    "period_end_shares": (
+        "CommonStockSharesOutstanding",
+        "EntityCommonStockSharesOutstanding",
+    ),
+    "cash": ("CashAndCashEquivalentsAtCarryingValue",),
+    "debt": _DEBT,
+    "current_assets": ("AssetsCurrent",),
+    "current_liabilities": ("LiabilitiesCurrent",),
+    "equity": (
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ),
+    "interest": (
+        "InterestExpense",
+        "InterestExpenseNonoperating",
+        "InterestPaidNet",
+        "InterestExpenseDebt",
+    ),
+    "marketable": (
+        "MarketableSecuritiesCurrent",
+        "MarketableSecuritiesNoncurrent",
+        "MarketableSecurities",
+    ),
+}
+
+_AMOUNT_FIELDS = tuple(_FIELD_CONCEPTS)
+
+
+def href_has_offsets(href: str) -> bool:
+    return bool(href) and "start=" in href and "end=" in href and "-index.htm" not in href
+
+
+def _values_match(amount: Amount, fact: Fact) -> bool:
+    if amount.unit.lower().startswith("shares") or fact.unit.lower().startswith("shares"):
+        left = raw_shares(amount)
+        right = raw_shares(
+            Amount(fact.value, fact.unit, "", fact.concept, amount.period_end, fact.id)
+        )
+        return left is not None and right is not None and left == right
+    if amount.unit == "USD/shares" or fact.unit == "USD/shares" or "per share" in fact.unit:
+        return amount.value == fact.value
+    left = _usd_millions(amount)
+    right = _usd_millions(
+        Amount(fact.value, fact.unit, "", fact.concept, amount.period_end, fact.id)
+    )
+    if left is not None and right is not None:
+        return left == right
+    return amount.value == fact.value
+
+
+def _match_fact(amount: Amount, facts: list[Fact], field: str) -> Fact | None:
+    concepts = _FIELD_CONCEPTS.get(field, ())
+    if amount.concept and amount.concept not in concepts and amount.concept != "Revenue":
+        concepts = (amount.concept,) + concepts
+    pool = [
+        fact
+        for fact in facts
+        if not fact.concealed
+        and fact.period.end == amount.period_end
+        and (not concepts or fact.concept in concepts or fact.concept == amount.concept)
+        and _values_match(amount, fact)
+        and fact.source.char_start is not None
+        and fact.source.char_end is not None
+    ]
+    if not pool and amount.concept == "Revenue":
+        pool = [
+            fact
+            for fact in facts
+            if not fact.concealed
+            and fact.period.end == amount.period_end
+            and fact.concept in _REVENUE
+            and _values_match(amount, fact)
+            and fact.source.char_start is not None
+            and fact.source.char_end is not None
+        ]
+    return _prefer(pool)
+
+
+def bind_filing_offsets(history: History, filings: list[Filing]) -> History:
+    """Point company-facts amounts at primary-document byte offsets when a filing has them."""
+    stores = [(filing, list(filing.store.facts())) for filing in filings if filing is not None]
+    rows = list(history.years)
+    if history.quarter is not None:
+        rows.append(history.quarter)
+    for row in rows:
+        for field in _AMOUNT_FIELDS:
+            amount = getattr(row, field)
+            if amount is None or href_has_offsets(amount.href):
+                continue
+            matched = None
+            for filing, facts in stores:
+                matched = _match_fact(amount, facts, field)
+                if matched is not None:
+                    break
+            if matched is None:
+                if "-index.htm" in (amount.href or ""):
+                    setattr(
+                        row,
+                        field,
+                        Amount(
+                            amount.value,
+                            amount.unit,
+                            "",
+                            amount.concept,
+                            amount.period_end,
+                            amount.fact_id,
+                        ),
+                    )
+                continue
+            setattr(row, field, _amount(matched))
+            if field == "diluted_shares":
+                row.diluted_shares = _share_amount(row.diluted_shares)
+        if row.fcf is not None:
+            row.fcf = Amount(
+                row.fcf.value,
+                row.fcf.unit,
+                "",
+                "FreeCashFlow",
+                row.fcf.period_end,
+                "",
+            )
+    return history
 
 
 def companyfacts_url(cik: str) -> str:

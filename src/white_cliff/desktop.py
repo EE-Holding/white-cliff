@@ -24,6 +24,7 @@ from white_cliff.companies import (
     extra_submission_names,
     parse_tickers,
     resolve_company,
+    annual_filings,
     quarterly_filings,
     select_latest,
     submissions_url,
@@ -81,10 +82,14 @@ from white_cliff.secclient import (
 )
 
 
-def _history_for(loaded, facts_payload):
-    from white_cliff.history import history_from_filing, merge_companyfacts
+def _history_for(loaded, facts_payload, prior_filings=None):
+    from white_cliff.history import bind_filing_offsets, history_from_filing, merge_companyfacts
 
     history = history_from_filing(loaded)
+    filings = [loaded]
+    for item in prior_filings or []:
+        if item is not None:
+            filings.append(item)
     if facts_payload:
         try:
             history = merge_companyfacts(history, facts_payload, cik=loaded.cik)
@@ -93,7 +98,7 @@ def _history_for(loaded, facts_payload):
                 "Earlier annual figures from company facts on sec.gov could not be added."
             )
             return history
-    return history
+    return bind_filing_offsets(history, filings)
 
 
 class EmptyQuery(Exception):
@@ -353,9 +358,10 @@ class Desktop:
         self.step_n = 0
         self.reading = READING
         facts_payload = None
+        prior_annual = []
         try:
             if cik:
-                filing, explained, company, ticker, loaded, prior, facts_payload = self._explain_cik(
+                filing, explained, company, ticker, loaded, prior, facts_payload, prior_annual = self._explain_cik(
                     client, cik
                 )
             else:
@@ -372,7 +378,7 @@ class Desktop:
                     return self._fail(NO_MATCH, query)
                 if not isinstance(found, OneMatch):
                     return self._fail(NO_MATCH, query)
-                filing, explained, company, ticker, loaded, prior, facts_payload = self._explain_cik(
+                filing, explained, company, ticker, loaded, prior, facts_payload, prior_annual = self._explain_cik(
                     client, found.company.cik, found.company.title
                 )
                 ticker = found.company.ticker or ticker
@@ -412,7 +418,7 @@ class Desktop:
             prior_end=prior.period_end if prior is not None else None,
             filing=loaded,
             filing_text=loaded.text,
-            history=_history_for(loaded, facts_payload),
+            history=_history_for(loaded, facts_payload, prior_annual),
         )
 
     def _fail(self, sentence: str, query: str) -> Page:
@@ -452,10 +458,11 @@ class Desktop:
         if self._fetches_earlier(data, extras, loaded):
             self._mark(3, READING_PRIOR)
         prior = self._prior_quarter(client, data, extras, loaded)
+        prior_annual = self._prior_annual(client, data, extras, loaded) if facts_payload else []
         listed = company or str(data.get("name") or "")
         raw_tickers = data.get("tickers") or []
         ticker = str(raw_tickers[0]).strip() if raw_tickers else ""
-        return filing, explained, listed, ticker, loaded, prior, facts_payload
+        return filing, explained, listed, ticker, loaded, prior, facts_payload, prior_annual
 
     def _fetches_earlier(self, data: dict, extras: list, loaded) -> bool:
         """True only when this lookup will download an earlier 10-Q."""
@@ -468,6 +475,28 @@ class Desktop:
             if gap is not None and PRIOR_FILING_MIN <= gap <= PRIOR_FILING_MAX:
                 return True
         return False
+
+    def _prior_annual(self, client: SecClient, data: dict, extras: list, loaded):
+        """Load up to two earlier 10-K filings so prior-year figures can use byte offsets."""
+        rows = [
+            row
+            for row in annual_filings(data, loaded.cik, extras)
+            if row.url != loaded.url
+            and (not loaded.period_end or not row.period or row.period < loaded.period_end)
+        ]
+        rows.sort(key=lambda row: (row.period, row.filed, row.accession), reverse=True)
+        found = []
+        seen: set[str] = set()
+        for row in rows:
+            if row.accession in seen:
+                continue
+            seen.add(row.accession)
+            _year_end, parsed = self._load_prior(client, row)
+            if parsed is not None:
+                found.append(parsed)
+            if len(found) >= 2:
+                break
+        return found
 
     def _prior_quarter(self, client: SecClient, data: dict, extras: list, loaded):
         """The one prior 10-Q for a second or third quarter. A failure leaves the column blank."""

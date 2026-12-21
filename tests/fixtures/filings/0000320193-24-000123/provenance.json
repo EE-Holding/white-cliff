@@ -1,0 +1,16 @@
+{
+  "accession": "0000320193-24-000123",
+  "cik": "0000320193",
+  "filer": "Apple Inc.",
+  "form": "10-K",
+  "files": [
+    {
+      "name": "aapl-20240928.htm",
+      "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm",
+      "sha256": "cd8aff73eeef3186e50a961a509a5bacbcb49fe5a2756f0f27478321f31e3103",
+      "content_sha256": "24a830a0f1256e371d36a1f7f72e5e85a38037d1de2f6f966eb8457db42ff6d6",
+      "retrieved_at": "2026-12-21T07:20:00Z",
+      "document_type": "10-K"
+    }
+  ]
+}

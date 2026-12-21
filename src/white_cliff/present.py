@@ -201,6 +201,7 @@ def _shell(
         ".metric, .snapshot, .pillar { background: var(--card); border: 1px solid var(--hairline); "
         "border-radius: var(--radius-card); padding: 16px; margin: 16px 0; }\n"
         "details.how, details.more { margin-top: 8px; }\n"
+        "p.calc { margin: 8px 0; font-size: 16px; line-height: 1.45; }\n"
         "details.how[open], details.more[open] { transition: opacity var(--motion); }\n"
         ".chart-svg { width: 100%; height: auto; }\n"
         ".home-lead { font-size: 18px; line-height: 1.55; }\n"
@@ -507,6 +508,8 @@ def _shell(
         "  .sources li { font-size: 11px; line-height: 14px; margin-top: 3px; }\n"
         "  .filing a, .change a { min-height: 0; padding: 0; font-size: 12px; line-height: 16px; }\n"
         "  details.how { display: block !important; }\n"
+        "  p.calc { font-size: 11px; line-height: 14px; margin: 0 0 3px; }\n"
+        "  section.derivations { margin-top: 8px; }\n"
         "  details.how > summary { display: block; }\n"
         "  details.how > *:not(summary) { display: block !important; }\n"
         "  section.how-all { display: block; margin-top: 10px; }\n"
@@ -1482,6 +1485,11 @@ def result_page(
             from white_cliff.present import shown_amount
 
             href = prior_rev.source.url
+            if prior_rev.source.char_start is not None and prior_rev.source.char_end is not None:
+                href = (
+                    f"{prior_rev.source.url}#fact={prior_rev.id}"
+                    f"&start={prior_rev.source.char_start}&end={prior_rev.source.char_end}"
+                )
             amount = shown_amount(f"{prior_rev.value} {prior_rev.unit}")
             report += (
                 f'<p class="prior-quarter">Prior quarter revenue '

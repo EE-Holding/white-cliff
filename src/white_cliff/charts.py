@@ -5,11 +5,30 @@ from __future__ import annotations
 import html
 from decimal import Decimal
 
-from white_cliff.history import History, _usd_millions
+from white_cliff.history import History, YearRow, _usd_millions, href_has_offsets
 
 
 def _label(year) -> str:
     return html.escape(year.fy)
+
+
+def _fy_key(year: YearRow) -> str:
+    cleaned = "".join(char.lower() if char.isalnum() else "-" for char in year.fy)
+    return cleaned.strip("-") or "year"
+
+
+def _figure(amount, shown: str) -> str:
+    text = html.escape(shown)
+    if amount is None:
+        return text
+    href = getattr(amount, "href", "") or ""
+    if getattr(amount, "concept", "") == "FreeCashFlow" or not href_has_offsets(href):
+        return text
+    return f'<a class="figure" href="{html.escape(href, quote=True)}">{text}</a>'
+
+
+def _calc(calc_id: str, shown: str) -> str:
+    return f'<a href="#{html.escape(calc_id, quote=True)}">{html.escape(shown)}</a>'
 
 
 def bar_chart(history: History) -> str:
@@ -50,11 +69,17 @@ def bar_chart(history: History) -> str:
             )
     parts.append("</svg>")
     labels = ['<p class="chart-legend">Revenue · Net income · Free cash flow</p><ul class="chart-labels">']
+    by_fy = {year.fy: year for year in years}
     for fy, rev, ni, fcf in series:
+        year = by_fy[fy]
+        fcf_shown = f"{fcf:,.0f}"
+        fcf_html = (
+            _calc(f"calc-fcf-{_fy_key(year)}", fcf_shown) if year.fcf is not None else html.escape(fcf_shown)
+        )
         labels.append(
-            f"<li>{html.escape(fy)}: Revenue {html.escape(f'{rev:,.0f}')}; "
-            f"Net income {html.escape(f'{ni:,.0f}')}; "
-            f"Free cash flow {html.escape(f'{fcf:,.0f}')}</li>"
+            f"<li>{html.escape(fy)}: Revenue {_figure(year.revenue, f'{rev:,.0f}')}; "
+            f"Net income {_figure(year.net_income, f'{ni:,.0f}')}; "
+            f"Free cash flow {fcf_html}</li>"
         )
     labels.append("</ul>")
     _ = names
@@ -118,14 +143,25 @@ def line_chart(history: History) -> str:
             )
     parts.append("</svg>")
     legend = ['<p class="chart-legend">Gross margin · Operating margin · Net margin</p><ul class="chart-labels">']
+    by_fy = {year.fy: year for year in years}
     for fy, gross, operating, net in points:
+        year = by_fy[fy]
         bits = [html.escape(fy)]
         if gross is not None:
-            bits.append(f"Gross margin {gross:.1f}%")
+            bits.append(
+                "Gross margin "
+                + _calc(f"calc-gross-profit-margin-{_fy_key(year)}", f"{gross:.1f}%")
+            )
         if operating is not None:
-            bits.append(f"Operating margin {operating:.1f}%")
+            bits.append(
+                "Operating margin "
+                + _calc(f"calc-operating-income-margin-{_fy_key(year)}", f"{operating:.1f}%")
+            )
         if net is not None:
-            bits.append(f"Net margin {net:.1f}%")
+            bits.append(
+                "Net margin "
+                + _calc(f"calc-net-income-margin-{_fy_key(year)}", f"{net:.1f}%")
+            )
         legend.append("<li>" + "; ".join(bits) + "</li>")
     legend.append("</ul>")
     _ = labels
@@ -147,6 +183,6 @@ def debt_chart(history: History) -> str:
         f'<rect x="12" y="14" width="{cash_w:.1f}" height="18" fill="#0a4b8f"></rect>'
         f'<rect x="12" y="54" width="{debt_w:.1f}" height="18" fill="#4b6b8a"></rect>'
         "</svg>"
-        f'<p class="chart-legend">Cash and cash equivalents {html.escape(f"{cash:,.0f}")}; '
-        f'Long-term debt {html.escape(f"{debt:,.0f}")}</p>'
+        f'<p class="chart-legend">Cash and cash equivalents {_figure(latest.cash, f"{cash:,.0f}")}; '
+        f'Long-term debt {_figure(latest.debt, f"{debt:,.0f}")}</p>'
     )

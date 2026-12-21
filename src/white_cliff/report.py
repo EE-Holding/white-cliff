@@ -8,7 +8,15 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from white_cliff.charts import bar_chart, debt_chart, line_chart
 from white_cliff.disclaimer import ISSUE_URL
-from white_cliff.history import History, YearRow, _usd_millions, raw_shares, raw_usd, shown_shares
+from white_cliff.history import (
+    History,
+    YearRow,
+    _usd_millions,
+    href_has_offsets,
+    raw_shares,
+    raw_usd,
+    shown_shares,
+)
 from white_cliff.narrative import business_description, key_risks
 from white_cliff.pills import (
     cash_debt_pill,
@@ -24,12 +32,45 @@ from white_cliff.valuation import PRICE_LABEL
 _HOW = "How we got this"
 
 
+def _fy_key(year: YearRow | None) -> str:
+    if year is None:
+        return "year"
+    return re_fy(year.fy)
+
+
+def re_fy(label: str) -> str:
+    cleaned = "".join(char.lower() if char.isalnum() else "-" for char in label)
+    return cleaned.strip("-") or "year"
+
+
+def _calc_id(kind: str, year: YearRow | None = None) -> str:
+    if year is None:
+        return f"calc-{kind}"
+    return f"calc-{kind}-{_fy_key(year)}"
+
+
+def _calc_link(calc_id: str, text: str) -> str:
+    return f'<a href="#{html.escape(calc_id, quote=True)}">{html.escape(text)}</a>'
+
+
+def _verified(amount) -> bool:
+    return amount is not None and href_has_offsets(getattr(amount, "href", "") or "")
+
+
 def _link(amount, text: str | None = None) -> str:
     if amount is None:
         return "not tagged in the years read"
     shown = text if text is not None else _shown(amount)
+    if amount.concept == "FreeCashFlow" or not _verified(amount):
+        return html.escape(shown)
     href = html.escape(amount.href, quote=True)
     return f'<a class="figure" href="{href}">{html.escape(shown)}</a>'
+
+
+def _fcf_link(year: YearRow | None) -> str:
+    if year is None or year.fcf is None:
+        return "not calculated"
+    return _calc_link(_calc_id("fcf", year), _shown_fcf(year))
 
 
 def _shown(amount) -> str:
@@ -72,14 +113,28 @@ def _pill(label: str, basis: str) -> str:
     )
 
 
-def _how(formula: str, inputs: str, href: str) -> str:
-    link = html.escape(href, quote=True)
-    return (
+def _how(formula: str, inputs: str, href: str = "", calc_id: str = "") -> str:
+    source = ""
+    if href and href_has_offsets(href):
+        link = html.escape(href, quote=True)
+        source = f'<p><a href="{link}">Source on sec.gov</a></p>'
+    block = (
         f'<details class="how"><summary>{_HOW}</summary>'
         f"<p>Formula: {html.escape(formula)}</p>"
         f"<p>Inputs: {inputs}</p>"
-        f'<p><a href="{link}">Source on sec.gov</a></p>'
+        f"{source}"
         "</details>"
+    )
+    if calc_id:
+        return f'<div id="{html.escape(calc_id, quote=True)}">{block}</div>'
+    return block
+
+
+def _calc_note(calc_id: str, formula: str, inputs: str) -> str:
+    ident = html.escape(calc_id, quote=True)
+    return (
+        f'<p class="calc" id="{ident}">{_HOW}. '
+        f"Formula: {html.escape(formula)}. Inputs: {inputs}.</p>"
     )
 
 
@@ -136,7 +191,7 @@ def render_report(history: History, *, company: str, filing_url: str) -> str:
             parts.append(f"<p>{html.escape(snapshot.fy)}</p>")
         parts.append(f"<p>Revenue {_link(snapshot.revenue)}</p>")
         parts.append(f"<p>Net income {_link(snapshot.net_income)}</p>")
-        parts.append(f"<p>Free cash flow {_link(snapshot.fcf) if snapshot.fcf else 'not calculated'}</p>")
+        parts.append(f"<p>Free cash flow {_fcf_link(snapshot)}</p>")
         parts.append(
             f"<p>Cash vs. total debt {_link(snapshot.cash)} vs {_link(snapshot.debt)}</p>"
         )
@@ -151,12 +206,12 @@ def render_report(history: History, *, company: str, filing_url: str) -> str:
     parts.append("<h2>Summary of the numbers</h2>")
     parts.append("<h3>Positive trends in the numbers</h3>")
     if summary.positive:
-        parts.append("<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in summary.positive) + "</ul>")
+        parts.append("<ul>" + "".join(f"<li>{item}</li>" for item in _linked_summary(history, summary.positive)) + "</ul>")
     else:
         parts.append("<p>No positive-trend rule matched the years read.</p>")
     parts.append("<h3>Pressure points in the numbers</h3>")
     if summary.pressure:
-        parts.append("<ul>" + "".join(f"<li>{html.escape(item)}</li>" for item in summary.pressure) + "</ul>")
+        parts.append("<ul>" + "".join(f"<li>{item}</li>" for item in _linked_summary(history, summary.pressure)) + "</ul>")
     else:
         parts.append("<p>No pressure-point rule matched the years read.</p>")
     parts.append("<h3>Questions to check yourself</h3>")
@@ -180,6 +235,7 @@ def render_report(history: History, *, company: str, filing_url: str) -> str:
             f'<li>{html.escape(risk)} <a href="{href}">Item 1A on sec.gov</a></li>'
         )
     parts.append("</ul></section>")
+    parts.append(_derivations(history))
     issue = html.escape(ISSUE_URL, quote=True)
     parts.append(
         f'<footer class="report-foot"><p><a href="{issue}" target="_blank" rel="noopener">'
@@ -206,8 +262,16 @@ def _pillar_growth(history: History) -> str:
         basis = "multi-year CAGR" if cagr is not None and n >= 2 else "YoY"
         if change is not None:
             pill = _pill(growth_pill(change), basis)
-        yoy_text = f"{yoy}% YoY" if yoy is not None else "YoY not available"
-        cagr_text = f"{cagr}% CAGR" if cagr is not None else "CAGR not available"
+        yoy_text = (
+            f"{_calc_link(_calc_id('yoy-revenue', latest), f'{yoy}%')} YoY"
+            if yoy is not None
+            else "YoY not available"
+        )
+        cagr_text = (
+            f"{_calc_link(_calc_id('cagr-revenue', latest), f'{cagr}%')} CAGR"
+            if cagr is not None
+            else "CAGR not available"
+        )
         body.append(
             _metric(
                 "Sales growth",
@@ -223,16 +287,21 @@ def _pillar_growth(history: History) -> str:
                     "YoY = (current − prior) / abs(prior); CAGR uses the first and latest year",
                     f"{_link(latest.revenue)}; {yoy_text}; {cagr_text}",
                     latest.revenue.href,
+                    _calc_id("growth-revenue", latest),
                 ),
             )
         )
     if latest and (latest.diluted_eps or latest.net_income):
         amount = latest.diluted_eps or latest.net_income
         pill = ""
+        eps_inputs = _link(amount)
         if prior and latest.diluted_eps and prior.diluted_eps:
             change = _pct(latest.diluted_eps.value, prior.diluted_eps.value)
             if change is not None:
                 pill = _pill(growth_pill(change), "YoY")
+                eps_inputs += (
+                    f"; {_calc_link(_calc_id('yoy-eps', latest), f'{change}%')} YoY"
+                )
         body.append(
             _metric(
                 "Profit per share",
@@ -242,8 +311,9 @@ def _pillar_growth(history: History) -> str:
                 pill,
                 _how(
                     "Diluted EPS as tagged; YoY = (current − prior) / abs(prior)",
-                    _link(amount),
+                    eps_inputs,
                     amount.href,
+                    _calc_id("eps", latest),
                 ),
             )
         )
@@ -294,12 +364,17 @@ def _pillar_profit(history: History) -> str:
                 plain,
                 term,
                 "This margin is the named profit divided by revenue for the same year.",
-                html.escape(f"{now}%"),
+                _calc_link(_calc_id(field.replace("_", "-") + "-margin", latest), f"{now}%"),
                 _pill(label, basis),
                 _how(
                     f"{term} = {field.replace('_', ' ')} / revenue",
-                    f"{now}% in {latest.fy}; basis {basis}",
-                    latest.revenue.href if latest.revenue else latest.source_url,
+                    (
+                        f"{_link(getattr(latest, field))} / {_link(latest.revenue)}"
+                        f" = {_calc_link(_calc_id(field.replace('_', '-') + '-margin', latest), f'{now}%')}"
+                        f" in {latest.fy}; basis {basis}"
+                    ),
+                    "",
+                    _calc_id(field.replace("_", "-") + "-margin", latest),
                 ),
             )
         )
@@ -313,9 +388,14 @@ def _pillar_profit(history: History) -> str:
                 "Profit on equity",
                 "ROE",
                 "Net income divided by shareholders' equity.",
-                html.escape(f"{roe}%"),
+                _calc_link(_calc_id("roe", latest), f"{roe}%"),
                 _pill(sign_pill(roe), "sign"),
-                _how("ROE = net income / equity", f"{roe}%", latest.equity.href),
+                _how(
+                    "ROE = net income / equity",
+                    f"{_link(latest.net_income)} / {_link(latest.equity)}",
+                    "",
+                    _calc_id("roe", latest),
+                ),
             )
         )
     if extra:
@@ -345,12 +425,13 @@ def _pillar_cash(history: History) -> str:
                 "Cash left over",
                 "Free cash flow",
                 "Operating cash flow minus cash spent on property and equipment.",
-                _link(latest.fcf, _shown_fcf(latest)),
+                _fcf_link(latest),
                 _pill(sign_pill(latest.fcf.value), "sign"),
                 _how(
                     "Free cash flow = operating cash flow − capital spending",
                     f"OCF {_link(latest.operating_cash_flow)}; capex {_link(latest.capex)}",
-                    latest.fcf.href,
+                    "",
+                    _calc_id("fcf", latest),
                 ),
             )
         )
@@ -363,21 +444,26 @@ def _pillar_cash(history: History) -> str:
                 "Cash vs. reported profit",
                 "Cash conversion — OCF vs. Net Income",
                 "Operating cash flow divided by net income for the same year.",
-                html.escape(f"{conv}x"),
+                _calc_link(_calc_id("cash-conversion", latest), f"{conv}x"),
                 _pill(sign_pill(conv), "sign"),
                 _how(
                     "Cash conversion = operating cash flow / net income",
                     f"OCF {_link(latest.operating_cash_flow)}; net income {_link(latest.net_income)}",
-                    latest.operating_cash_flow.href,
+                    "",
+                    _calc_id("cash-conversion", latest),
                 ),
             )
         )
     if latest and latest.diluted_shares:
         pill = ""
+        share_inputs = _link(latest.diluted_shares)
         if prior and prior.diluted_shares:
             change = _pct(latest.diluted_shares.value, prior.diluted_shares.value)
             if change is not None:
                 pill = _pill(share_pill(change), "YoY")
+                share_inputs += (
+                    f"; {_calc_link(_calc_id('yoy-shares', latest), f'{change}%')} YoY"
+                )
         body.append(
             _metric(
                 "Share count trend",
@@ -387,8 +473,9 @@ def _pillar_cash(history: History) -> str:
                 pill,
                 _how(
                     "YoY change in diluted average shares",
-                    _link(latest.diluted_shares),
+                    share_inputs,
                     latest.diluted_shares.href,
+                    _calc_id("shares", latest),
                 ),
             )
         )
@@ -401,9 +488,14 @@ def _pillar_cash(history: History) -> str:
             "Cash left as a share of sales",
             "FCF Margin",
             "Free cash flow divided by revenue.",
-            html.escape(f"{margin}%"),
+            _calc_link(_calc_id("fcf-margin", latest), f"{margin}%"),
             _pill(sign_pill(margin), "sign"),
-            _how("FCF margin = free cash flow / revenue", f"{margin}%", latest.fcf.href),
+            _how(
+                "FCF margin = free cash flow / revenue",
+                f"{_fcf_link(latest)} / {_link(latest.revenue)}",
+                "",
+                _calc_id("fcf-margin", latest),
+            ),
         )
     body.append(
         '<details class="more"><summary>More numbers in this section</summary>'
@@ -458,12 +550,13 @@ def _pillar_strength(history: History) -> str:
                 "Debt compared to equity",
                 "Debt-to-equity",
                 "Long-term debt divided by shareholders' equity.",
-                html.escape(f"{ratio}x"),
+                _calc_link(_calc_id("debt-equity", latest), f"{ratio}x"),
                 pill,
                 _how(
                     "Debt-to-equity = long-term debt / equity",
                     f"debt {_link(latest.debt)}; equity {_link(latest.equity)}",
-                    latest.debt.href,
+                    "",
+                    _calc_id("debt-equity", latest),
                 ),
             )
         )
@@ -477,12 +570,13 @@ def _pillar_strength(history: History) -> str:
                 "Profit compared with interest",
                 "Interest Coverage",
                 "Operating income divided by interest expense.",
-                html.escape(f"{cover}x"),
+                _calc_link(_calc_id("interest-coverage", latest), f"{cover}x"),
                 "",
                 _how(
                     "Interest coverage = operating income / interest expense",
-                    f"{cover}x",
-                    latest.operating_income.href,
+                    f"{_link(latest.operating_income)} / {_link(latest.interest)}",
+                    "",
+                    _calc_id("interest-coverage", latest),
                 ),
             )
         )
@@ -495,12 +589,13 @@ def _pillar_strength(history: History) -> str:
                 "Short-term bills coverage",
                 "Current ratio",
                 "Current assets divided by current liabilities.",
-                html.escape(f"{ratio}x"),
+                _calc_link(_calc_id("current-ratio", latest), f"{ratio}x"),
                 "",
                 _how(
                     "Current ratio = current assets / current liabilities",
                     f"{_link(latest.current_assets)} / {_link(latest.current_liabilities)}",
-                    latest.current_assets.href,
+                    "",
+                    _calc_id("current-ratio", latest),
                 ),
             )
         )
@@ -613,6 +708,250 @@ def _pillar_value(history: History, company: str) -> str:
         "</script>"
         "</section>"
     )
+
+
+def _money_text(amount) -> str:
+    from white_cliff.summary import _money
+
+    return _money(amount)
+
+
+def _linked_summary(history: History, sentences: tuple[str, ...]) -> list[str]:
+    annual = [year for year in history.years if year.fy.startswith("FY")]
+    years = annual or history.years
+    latest = years[-1] if years else None
+    prior = years[-2] if len(years) >= 2 else None
+    first = years[0] if years else None
+    linked: list[str] = []
+    for sentence in sentences:
+        text = html.escape(sentence)
+        replacements: list[tuple[str, str]] = []
+        if latest and latest.revenue:
+            replacements.append((html.escape(_money_text(latest.revenue)), _link(latest.revenue)))
+        if latest and latest.net_income:
+            replacements.append((html.escape(_money_text(latest.net_income)), _link(latest.net_income)))
+        if latest and latest.fcf:
+            replacements.append((html.escape(_money_text(latest.fcf)), _fcf_link(latest)))
+        if latest and latest.cash:
+            replacements.append((html.escape(_money_text(latest.cash)), _link(latest.cash)))
+        if latest and latest.debt:
+            replacements.append((html.escape(_money_text(latest.debt)), _link(latest.debt)))
+        if latest and latest.current_assets:
+            replacements.append(
+                (html.escape(_money_text(latest.current_assets)), _link(latest.current_assets))
+            )
+        if latest and latest.current_liabilities:
+            replacements.append(
+                (
+                    html.escape(_money_text(latest.current_liabilities)),
+                    _link(latest.current_liabilities),
+                )
+            )
+        if first and first.diluted_shares:
+            replacements.append(
+                (html.escape(shown_shares(first.diluted_shares)), _link(first.diluted_shares))
+            )
+        if latest and latest.diluted_shares:
+            replacements.append(
+                (html.escape(shown_shares(latest.diluted_shares)), _link(latest.diluted_shares))
+            )
+        if latest and prior and latest.revenue and prior.revenue:
+            yoy = _pct(latest.revenue.value, prior.revenue.value)
+            if yoy is not None:
+                replacements.append(
+                    (f"{yoy}%", _calc_link(_calc_id("yoy-revenue", latest), f"{yoy}%"))
+                )
+                replacements.append(
+                    (f"{abs(yoy)}%", _calc_link(_calc_id("yoy-revenue", latest), f"{abs(yoy)}%"))
+                )
+        if latest and first and latest.revenue and first.revenue and len(years) >= 2:
+            cagr = _cagr(first.revenue.value, latest.revenue.value, len(years) - 1)
+            if cagr is not None:
+                replacements.append(
+                    (f"{cagr}%/yr", _calc_link(_calc_id("cagr-revenue", latest), f"{cagr}%") + "/yr")
+                )
+        if latest and first:
+            m_end = _margin(latest.operating_income, latest.revenue)
+            m_start = _margin(first.operating_income, first.revenue)
+            if m_end is not None:
+                replacements.append(
+                    (
+                        f"{m_end}%",
+                        _calc_link(_calc_id("operating-income-margin", latest), f"{m_end}%"),
+                    )
+                )
+            if m_start is not None:
+                replacements.append(
+                    (
+                        f"{m_start}%",
+                        _calc_link(_calc_id("operating-income-margin", first), f"{m_start}%"),
+                    )
+                )
+            if m_end is not None and m_start is not None:
+                delta = (m_end - m_start).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+                replacements.append(
+                    (
+                        f"{delta} percentage points",
+                        _calc_link(_calc_id("margin-delta", latest), f"{delta} percentage points"),
+                    )
+                )
+                fall = (m_start - m_end).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+                replacements.append(
+                    (
+                        f"from {m_start}% to {m_end}%",
+                        "from "
+                        + _calc_link(_calc_id("operating-income-margin", first), f"{m_start}%")
+                        + " to "
+                        + _calc_link(_calc_id("operating-income-margin", latest), f"{m_end}%"),
+                    )
+                )
+                _ = fall
+        if latest and prior and latest.fcf and prior.fcf:
+            yoy = _pct(latest.fcf.value, prior.fcf.value)
+            if yoy is not None:
+                replacements.append(
+                    (
+                        f"{yoy}% YoY",
+                        _calc_link(_calc_id("yoy-fcf", latest), f"{yoy}%") + " YoY",
+                    )
+                )
+        if latest and first and latest.diluted_shares and first.diluted_shares:
+            change = _pct(latest.diluted_shares.value, first.diluted_shares.value)
+            if change is not None:
+                replacements.append(
+                    (
+                        f"{abs(change)}%",
+                        _calc_link(_calc_id("share-change", latest), f"{abs(change)}%"),
+                    )
+                )
+        if latest and latest.cash and latest.debt:
+            cash = _usd_millions(latest.cash) or Decimal("0")
+            debt = _usd_millions(latest.debt) or Decimal("0")
+            gap = debt - cash
+            replacements.append(
+                (
+                    f"${gap:,.0f} million",
+                    _calc_link("calc-net-debt", f"${gap:,.0f} million"),
+                )
+            )
+        if latest and latest.current_assets and latest.current_liabilities:
+            if latest.current_liabilities.value != 0:
+                ratio = (
+                    latest.current_assets.value / latest.current_liabilities.value
+                ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                replacements.append(
+                    (
+                        f"{ratio}x",
+                        _calc_link(_calc_id("current-ratio", latest), f"{ratio}x"),
+                    )
+                )
+        replacements.sort(key=lambda item: len(item[0]), reverse=True)
+        for plain, markup in replacements:
+            if plain and plain in text:
+                text = text.replace(plain, markup)
+        linked.append(text)
+    return linked
+
+
+def _derivations(history: History) -> str:
+    annual = [year for year in history.years if year.fy.startswith("FY")]
+    years = annual or history.years
+    latest = history.latest
+    first = years[0] if years else None
+    prior = years[-2] if len(years) >= 2 else None
+    blocks: list[str] = ['<section class="derivations" id="derivations">']
+    seen: set[str] = set()
+
+    def add(calc_id: str, formula: str, inputs: str) -> None:
+        if calc_id in seen:
+            return
+        seen.add(calc_id)
+        blocks.append(_calc_note(calc_id, formula, inputs))
+
+    for year in history.years:
+        if latest is not None and year.period_end == latest.period_end:
+            continue
+        if year.fcf is not None:
+            add(
+                _calc_id("fcf", year),
+                "Free cash flow = operating cash flow − capital spending",
+                f"OCF {_link(year.operating_cash_flow)}; capex {_link(year.capex)}",
+            )
+        for field, term in (
+            ("gross_profit", "Gross margin"),
+            ("operating_income", "Operating margin"),
+            ("net_income", "Net margin"),
+        ):
+            margin = _margin(getattr(year, field), year.revenue)
+            if margin is None:
+                continue
+            add(
+                _calc_id(field.replace("_", "-") + "-margin", year),
+                f"{term} = {field.replace('_', ' ')} / revenue",
+                f"{_link(getattr(year, field))} / {_link(year.revenue)} = {margin}%",
+            )
+    if latest and prior and latest.revenue and prior.revenue:
+        yoy = _pct(latest.revenue.value, prior.revenue.value)
+        if yoy is not None:
+            add(
+                _calc_id("yoy-revenue", latest),
+                "YoY = (current − prior) / abs(prior)",
+                f"{_link(latest.revenue)}; {_link(prior.revenue)}",
+            )
+    if latest and first and latest.revenue and first.revenue and len(years) >= 2:
+        add(
+            _calc_id("cagr-revenue", latest),
+            "CAGR uses the first and latest year",
+            f"{_link(first.revenue)}; {_link(latest.revenue)}",
+        )
+    if latest and prior and latest.diluted_eps and prior.diluted_eps:
+        add(
+            _calc_id("yoy-eps", latest),
+            "YoY = (current − prior) / abs(prior)",
+            f"{_link(latest.diluted_eps)}; {_link(prior.diluted_eps)}",
+        )
+    if latest and prior and latest.diluted_shares and prior.diluted_shares:
+        add(
+            _calc_id("yoy-shares", latest),
+            "YoY change in diluted average shares",
+            f"{_link(latest.diluted_shares)}; {_link(prior.diluted_shares)}",
+        )
+    if latest and first and latest.diluted_shares and first.diluted_shares:
+        add(
+            _calc_id("share-change", latest),
+            "Share-count change = (latest − first) / abs(first)",
+            f"{_link(first.diluted_shares)}; {_link(latest.diluted_shares)}",
+        )
+    if latest and first:
+        add(
+            _calc_id("margin-delta", latest),
+            "Margin change = latest operating margin − first operating margin",
+            (
+                f"{_calc_link(_calc_id('operating-income-margin', first), 'first margin')}; "
+                f"{_calc_link(_calc_id('operating-income-margin', latest), 'latest margin')}; "
+                f"{_link(first.operating_income)}; {_link(first.revenue)}; "
+                f"{_link(latest.operating_income)}; {_link(latest.revenue)}"
+            ),
+        )
+    if latest and prior and latest.fcf and prior.fcf:
+        add(
+            _calc_id("yoy-fcf", latest),
+            "YoY = (current − prior) / abs(prior)",
+            f"{_fcf_link(latest)}; {_fcf_link(prior)}; "
+            f"OCF {_link(latest.operating_cash_flow)}; capex {_link(latest.capex)}; "
+            f"OCF {_link(prior.operating_cash_flow)}; capex {_link(prior.capex)}",
+        )
+    if latest and latest.cash and latest.debt:
+        cash = _usd_millions(latest.cash) or Decimal("0")
+        debt = _usd_millions(latest.debt) or Decimal("0")
+        gap = debt - cash
+        add(
+            "calc-net-debt",
+            "Debt minus cash = long-term debt − cash and cash equivalents",
+            f"{_link(latest.debt)} − {_link(latest.cash)} = ${gap:,.0f} million",
+        )
+    blocks.append("</section>")
+    return "\n".join(blocks)
 
 
 def _shown_fcf_like(amount) -> str:
