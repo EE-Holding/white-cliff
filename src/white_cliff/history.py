@@ -106,6 +106,13 @@ def _annual_duration(fact: Fact) -> bool:
     return span is not None and _ANNUAL_MIN <= span <= _ANNUAL_MAX
 
 
+def _quarter_duration(fact: Fact) -> bool:
+    if fact.period.kind != "duration" or not fact.period.start or not fact.period.end:
+        return False
+    span = _days(fact.period.start, fact.period.end)
+    return span is not None and 80 <= span <= 100
+
+
 def _prefer(facts: list[Fact]) -> Fact | None:
     visible = [fact for fact in facts if not fact.concealed]
     pool = visible or facts
@@ -114,7 +121,9 @@ def _prefer(facts: list[Fact]) -> Fact | None:
     return pool[0]
 
 
-def _pick_duration(facts: list[Fact], concepts: tuple[str, ...], end: str) -> Fact | None:
+def _pick_duration(
+    facts: list[Fact], concepts: tuple[str, ...], end: str, *, quarter: bool = False
+) -> Fact | None:
     for concept in concepts:
         chosen = _prefer(
             [
@@ -125,6 +134,19 @@ def _pick_duration(facts: list[Fact], concepts: tuple[str, ...], end: str) -> Fa
         )
         if chosen is not None:
             return chosen
+    if quarter:
+        for concept in concepts:
+            chosen = _prefer(
+                [
+                    fact
+                    for fact in facts
+                    if fact.concept == concept
+                    and fact.period.end == end
+                    and _quarter_duration(fact)
+                ]
+            )
+            if chosen is not None:
+                return chosen
     return None
 
 
@@ -195,20 +217,26 @@ def history_from_parts(
         ends.add(period_end)
     if form == "10-Q" and period_end:
         ends.add(period_end)
+        for fact in facts:
+            if fact.role == "revenue" and _quarter_duration(fact) and fact.period.end:
+                ends.add(fact.period.end)
     if not ends:
         for fact in facts:
             if fact.role == "revenue" and fact.period.end:
                 ends.add(fact.period.end)
     rows: list[YearRow] = []
+    quarter_form = form == "10-Q"
     for end in sorted(ends):
-        revenue = _pick_duration(facts, _REVENUE, end)
+        revenue = _pick_duration(facts, _REVENUE, end, quarter=quarter_form)
         if revenue is None:
             revenue = _prefer(
                 [fact for fact in facts if fact.role == "revenue" and fact.period.end == end]
             )
+        annual = revenue is not None and _annual_duration(revenue)
+        label = _fy_label(end) if annual or not quarter_form else f"Quarter ended {end}"
         row = YearRow(
             period_end=end,
-            fy=_fy_label(end),
+            fy=label,
             source_url=filing_url,
             revenue=_amount(revenue) if revenue else None,
         )
@@ -255,14 +283,16 @@ def history_from_parts(
             picked = (
                 _pick_instant(facts, concepts, end)
                 if instant
-                else _pick_duration(facts, concepts, end)
+                else _pick_duration(facts, concepts, end, quarter=quarter_form)
             )
             if picked is None and form == "10-Q" and not instant:
                 picked = _prefer(
                     [
                         fact
                         for fact in facts
-                        if fact.concept in concepts and fact.period.end == end
+                        if fact.concept in concepts
+                        and fact.period.end == end
+                        and _quarter_duration(fact)
                     ]
                 )
             if picked is None and name == "period_end_shares":

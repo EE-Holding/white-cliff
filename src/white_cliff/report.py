@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from white_cliff.charts import bar_chart, debt_chart, line_chart
 from white_cliff.disclaimer import ISSUE_URL
-from white_cliff.history import History, YearRow, history_from_filing, _usd_millions
+from white_cliff.history import History, YearRow, _usd_millions
 from white_cliff.narrative import business_description, key_risks
 from white_cliff.pills import (
     cash_debt_pill,
@@ -93,11 +93,18 @@ def _metric(plain: str, term: str, subtitle: str, value_html: str, pill_html: st
 
 
 def _short_note(history: History) -> str:
-    n = len(history.years)
+    annual = [year for year in history.years if year.fy.startswith("FY")]
+    if history.form == "10-Q" and not annual:
+        return (
+            '<p class="note">This page shows figures from the latest Form 10-Q on sec.gov. '
+            "Charts and growth rates use the quarterly periods in that filing.</p>"
+        )
+    n = len(annual) if annual else len(history.years)
+    years = annual or history.years
     if n >= 5 or n == 0:
         return ""
-    start = history.years[0].fy
-    end = history.years[-1].fy
+    start = years[0].fy
+    end = years[-1].fy
     return (
         f'<p class="note">Only {n} annual reports ({start}–{end}) are available on sec.gov '
         f"for this company. Charts and growth rates show all {n} available years.</p>"
@@ -195,7 +202,11 @@ def _pillar_growth(history: History) -> str:
             _metric(
                 "Sales growth",
                 "Revenue",
-                "Sales for the year, compared with the prior year and the multi-year rate.",
+                (
+                    "Sales for the quarter, compared with the same quarter a year earlier."
+                    if history.form == "10-Q"
+                    else "Sales for the year, compared with the prior year and the multi-year rate."
+                ),
                 _link(latest.revenue),
                 pill,
                 _how(
@@ -332,7 +343,7 @@ def _pillar_cash(history: History) -> str:
                 "Cash conversion — OCF vs. Net Income",
                 "Operating cash flow divided by net income for the same year.",
                 html.escape(f"{conv}x"),
-                _pill(sign_pill(latest.operating_cash_flow.value), "sign"),
+                _pill(sign_pill(conv), "sign"),
                 _how(
                     "Cash conversion = operating cash flow / net income",
                     f"OCF {_link(latest.operating_cash_flow)}; net income {_link(latest.net_income)}",
@@ -464,7 +475,7 @@ def _pillar_strength(history: History) -> str:
                 "Current ratio",
                 "Current assets divided by current liabilities.",
                 html.escape(f"{ratio}x"),
-                _pill(growth_pill(Decimal("0")), "level"),
+                "",
                 _how(
                     "Current ratio = current assets / current liabilities",
                     f"{_link(latest.current_assets)} / {_link(latest.current_liabilities)}",
@@ -534,7 +545,7 @@ def _pillar_value(history: History, company: str) -> str:
         "html+='<p>Net income was '+(data.ni_shown||'')+' in '+data.fy+', so Price-to-Earnings (P/E) is not meaningful and is not calculated. Price-to-Sales and cash-flow figures remain available below.</p>';"
         "}else{html+='<p>Price per $1 of profit (P/E): '+(price/eps).toFixed(2)+'</p>';}"
         "var fcf=num(data.fcf);var rev=num(data.revenue);"
-        "if(!fcf||fcf<=0){html+='<p>Free cash flow is not above zero, so Price per $1 of free cash flow (P/FCF) is not calculated.</p>';}"
+        "if(!fcf||fcf<=0){html+='<p>Free cash flow was not above zero in '+data.fy+', so Price per $1 of free cash flow (P/FCF) is not meaningful and is not calculated.</p>';}"
         "else{html+='<p>Price per $1 of free cash flow (P/FCF): '+(cap/(fcf*1000000)).toFixed(2)+'</p>';}"
         "if(rev){html+='<p>Price per $1 of sales (Price/Sales): '+(cap/(rev*1000000)).toFixed(2)+'</p>';}"
         "out.innerHTML=html;"

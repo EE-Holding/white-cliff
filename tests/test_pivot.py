@@ -267,6 +267,29 @@ def test_offline_sentence_is_the_pivot_copy():
     assert "Your name and email stay saved on this computer." in NO_INTERNET
 
 
+def test_a_10q_page_does_not_call_quarter_sales_a_full_year():
+    filing = load_directory(PINNED / "0001045810-26-000075")
+    history = history_from_filing(filing)
+    assert history.form == "10-Q"
+    assert history.latest is not None
+    assert history.latest.revenue is not None
+    assert history.latest.revenue.value == Decimal("96221")
+    assert not history.latest.fy.startswith("FY")
+    explained = explain_filing(filing)
+    page = result_page(
+        explained,
+        form=filing.form,
+        period=filing.period_end or "",
+        filed="2026-08-26",
+        url=filing.url,
+        company=filing.filer,
+        filing=filing,
+    )
+    assert "Sales for the year" not in page
+    assert "$96,221 million" in page
+    assert "FY2026" not in page or "Quarter ended" in page
+
+
 def test_coca_cola_short_history_note_when_fewer_than_five_years():
     filing = load_directory(PINNED / KO)
     history = history_from_filing(filing)
