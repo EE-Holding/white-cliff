@@ -145,7 +145,9 @@ def test_companyfacts_merge_adds_earlier_years_without_dropping_the_filing():
                                 "fy": 2022,
                                 "fp": "FY",
                                 "form": "10-K",
+                                "start": "2021-09-26",
                                 "end": "2022-09-24",
+                                "filed": "2022-10-28",
                                 "val": 394328000000,
                                 "accn": "0000320193-22-000108",
                             }
@@ -239,7 +241,7 @@ def test_result_page_is_the_five_pillar_report():
     assert "More numbers in this section" in page
     assert "How we got this" in page
     assert "$478,834 million" in page
-    assert "14,532,259" in page
+    assert "14.53 billion shares" in page
     assert "Calculated from the price you entered; not a live quote or valuation opinion." in page
     assert "Optional: enter any share price above to see Market Cap, P/E, P/FCF, and Price/Sales" in page
     assert "Enter a share price to see ratios" in page

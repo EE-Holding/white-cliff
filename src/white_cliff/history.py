@@ -11,6 +11,8 @@ from white_cliff.pipeline import Filing
 
 _ANNUAL_MIN = 350
 _ANNUAL_MAX = 380
+_FACTS_ANNUAL_MIN = 330
+_FACTS_ANNUAL_MAX = 400
 
 _REVENUE = (
     "Revenues",
@@ -68,6 +70,9 @@ class History:
     filing_url: str = ""
     filing_text: str = ""
     company: str = ""
+    facts_note: str = ""
+    quarter: YearRow | None = None
+    ttm: YearRow | None = None
 
     @property
     def latest(self) -> YearRow | None:
@@ -169,6 +174,59 @@ def _pick_instant(facts: list[Fact], concepts: tuple[str, ...], end: str) -> Fac
 def _fy_label(period_end: str) -> str:
     year = period_end[:4]
     return f"FY{year}"
+
+
+def raw_shares(amount: Amount | None) -> Decimal | None:
+    if amount is None:
+        return None
+    unit = amount.unit.lower()
+    value = amount.value
+    if "billion" in unit:
+        return value * Decimal("1000000000")
+    if "million" in unit:
+        return value * Decimal("1000000")
+    if "thousand" in unit:
+        return value * Decimal("1000")
+    return value
+
+
+def shown_shares(amount: Amount | None) -> str:
+    raw = raw_shares(amount)
+    if raw is None:
+        return ""
+    sign = "−" if raw < 0 else ""
+    value = abs(raw)
+    if value >= Decimal("1000000000"):
+        scaled = (value / Decimal("1000000000")).quantize(Decimal("0.01"))
+        return f"{sign}{scaled} billion shares"
+    if value >= Decimal("1000000"):
+        scaled = (value / Decimal("1000000")).quantize(Decimal("0.01"))
+        return f"{sign}{scaled} million shares"
+    if value >= Decimal("1000"):
+        scaled = (value / Decimal("1000")).quantize(Decimal("0.01"))
+        return f"{sign}{scaled} thousand shares"
+    return f"{sign}{value:,.0f} shares"
+
+
+def raw_usd(amount: Amount | None) -> Decimal | None:
+    millions = _usd_millions(amount)
+    if millions is None:
+        return None
+    return millions * Decimal("1000000")
+
+
+def _share_amount(amount: Amount | None) -> Amount | None:
+    raw = raw_shares(amount)
+    if amount is None or raw is None:
+        return amount
+    return Amount(raw, "shares", amount.href, amount.concept, amount.period_end, amount.fact_id)
+
+
+def normalize_history(history: History) -> History:
+    for row in list(history.years) + [item for item in (history.quarter, history.ttm) if item]:
+        row.diluted_shares = _share_amount(row.diluted_shares)
+        row.period_end_shares = _share_amount(row.period_end_shares)
+    return history
 
 
 def _usd_millions(amount: Amount | None) -> Decimal | None:
@@ -330,20 +388,27 @@ def history_from_parts(
             spent = abs(capex)
             row.fcf = Amount(
                 value=ocf - spent,
-                unit=row.operating_cash_flow.unit if row.operating_cash_flow else "USD millions",
+                unit="USD millions",
                 href=row.operating_cash_flow.href if row.operating_cash_flow else filing_url,
                 concept="FreeCashFlow",
                 period_end=end,
             )
         rows.append(row)
+    quarter = None
+    if form == "10-Q":
+        quarters = [row for row in rows if row.fy.startswith("Quarter")]
+        quarter = quarters[-1] if quarters else None
     rows = rows[-5:]
-    return History(
-        years=rows,
-        cik=cik,
-        form=form,
-        filing_url=filing_url,
-        filing_text=filing_text,
-        company=company,
+    return normalize_history(
+        History(
+            years=rows,
+            cik=cik,
+            form=form,
+            filing_url=filing_url,
+            filing_text=filing_text,
+            company=company,
+            quarter=quarter,
+        )
     )
 
 
@@ -353,13 +418,147 @@ def _index_url(cik: str, accession: str) -> str:
     return f"https://www.sec.gov/Archives/edgar/data/{digits}/{compact}/{accession}-index.htm"
 
 
+def _facts_span(item: dict) -> int | None:
+    start = str(item.get("start") or "")
+    end = str(item.get("end") or "")
+    if len(start) != 10 or len(end) != 10 or start == end:
+        return None
+    return _days(start, end)
+
+
+def _annual_fact(item: dict, *, instant: bool) -> bool:
+    if str(item.get("form", "")).upper() != "10-K":
+        return False
+    if str(item.get("fp", "")).upper() not in {"FY", ""}:
+        return False
+    end = str(item.get("end") or "")
+    if len(end) != 10:
+        return False
+    span = _facts_span(item)
+    if instant:
+        return span is None
+    return span is not None and _FACTS_ANNUAL_MIN <= span <= _FACTS_ANNUAL_MAX
+
+
+def _latest_by_end(points: list[dict]) -> dict[str, dict]:
+    chosen: dict[str, dict] = {}
+    for item in points:
+        end = str(item["end"])
+        previous = chosen.get(end)
+        if previous is None or str(item.get("filed") or "") >= str(previous.get("filed") or ""):
+            chosen[end] = item
+    return chosen
+
+
+def _eps_matches_income(row: YearRow) -> bool:
+    if row.diluted_eps is None or row.net_income is None or row.diluted_shares is None:
+        return True
+    shares = raw_shares(row.diluted_shares)
+    income = raw_usd(row.net_income)
+    if shares is None or income is None or income == 0 or shares == 0:
+        return True
+    implied = row.diluted_eps.value * shares
+    gap = abs(implied - income) / abs(income)
+    return gap <= Decimal("0.35")
+
+
+def _drop_mixed_eps(rows: list[YearRow]) -> None:
+    for row in rows:
+        if not _eps_matches_income(row):
+            row.diluted_eps = None
+    ordered = [row for row in rows if row.diluted_eps is not None]
+    for earlier, later in zip(ordered, ordered[1:]):
+        if earlier.diluted_eps is None or later.diluted_eps is None:
+            continue
+        if later.diluted_eps.value == 0:
+            continue
+        ratio = abs(earlier.diluted_eps.value / later.diluted_eps.value)
+        share_ratio = Decimal("1")
+        if earlier.diluted_shares and later.diluted_shares and later.diluted_shares.value:
+            share_ratio = abs(earlier.diluted_shares.value / later.diluted_shares.value)
+        if ratio >= Decimal("3") and share_ratio < Decimal("2"):
+            earlier.diluted_eps = None
+
+
+def _quarter_points(gaap: dict, concept: str) -> list[dict]:
+    block = gaap.get(concept) or {}
+    found: list[dict] = []
+    for unit_name, rows in (block.get("units") or {}).items():
+        if unit_name not in {"USD", "USD/shares", "shares"}:
+            continue
+        for item in rows:
+            if str(item.get("form", "")).upper() != "10-Q":
+                continue
+            span = _facts_span(item)
+            if span is None or not (80 <= span <= 100):
+                continue
+            found.append({**item, "unit": unit_name})
+    return list(_latest_by_end(found).values())
+
+
+def _ttm_row(gaap: dict, filing_url: str) -> YearRow | None:
+    revenue = sorted(_quarter_points(gaap, _REVENUE[1]), key=lambda item: str(item["end"]))
+    if len(revenue) < 4:
+        revenue = []
+        for concept in _REVENUE:
+            revenue = sorted(_quarter_points(gaap, concept), key=lambda item: str(item["end"]))
+            if len(revenue) >= 4:
+                break
+    if len(revenue) < 4:
+        return None
+    last = revenue[-4:]
+    ends = [str(item["end"]) for item in last]
+    span = _days(ends[0], ends[-1])
+    if span is None or span < 240 or span > 400:
+        return None
+
+    def total(concept: str, *, millions: bool) -> Amount | None:
+        points = {str(item["end"]): item for item in _quarter_points(gaap, concept)}
+        if any(end not in points for end in ends):
+            return None
+        value = sum((Decimal(str(points[end]["val"])) for end in ends), Decimal("0"))
+        if millions:
+            value = value / Decimal("1000000")
+            unit = "USD millions"
+        else:
+            unit = "USD/shares"
+        return Amount(value, unit, filing_url, concept, ends[-1])
+
+    revenue_amount = total("RevenueFromContractWithCustomerExcludingAssessedTax", millions=True)
+    if revenue_amount is None:
+        revenue_amount = total("Revenues", millions=True)
+    row = YearRow(
+        period_end=ends[-1],
+        fy="trailing four quarters",
+        source_url=filing_url,
+        revenue=revenue_amount,
+        net_income=total("NetIncomeLoss", millions=True),
+        diluted_eps=total("EarningsPerShareDiluted", millions=False),
+        operating_cash_flow=total("NetCashProvidedByUsedInOperatingActivities", millions=True),
+        capex=total("PaymentsToAcquirePropertyPlantAndEquipment", millions=True),
+    )
+    if row.operating_cash_flow and row.capex:
+        row.fcf = Amount(
+            row.operating_cash_flow.value - abs(row.capex.value),
+            "USD millions",
+            filing_url,
+            "FreeCashFlow",
+            ends[-1],
+        )
+    return row
+
+
 def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
     """Add earlier 10-K years from company facts. Filing figures stay in place."""
     facts = payload.get("facts") or {}
+    if not isinstance(facts, dict):
+        raise ValueError("company facts were not a table")
     gaap = facts.get("us-gaap") or {}
+    if not isinstance(gaap, dict):
+        raise ValueError("company facts were not a table")
     by_end = {row.period_end: row for row in history.years}
 
-    def annual_points(concept: str) -> list[dict]:
+    def annual_points(concept: str, *, instant: bool = False) -> list[dict]:
         block = gaap.get(concept) or {}
         units = block.get("units") or {}
         found: list[dict] = []
@@ -367,39 +566,45 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
             if unit_name not in {"USD", "USD/shares", "shares"}:
                 continue
             for item in rows:
-                if str(item.get("form", "")).upper() != "10-K":
-                    continue
-                if str(item.get("fp", "")).upper() not in {"FY", ""}:
-                    continue
-                end = str(item.get("end") or "")
-                if len(end) != 10:
+                if not _annual_fact(item, instant=instant):
                     continue
                 found.append({**item, "unit": unit_name})
         return found
 
-    revenue_points = []
+    revenue_points: list[dict] = []
     for concept in _REVENUE:
         revenue_points.extend(annual_points(concept))
-    for item in revenue_points:
-        end = str(item["end"])
-        if end in by_end:
+    for end, item in _latest_by_end(revenue_points).items():
+        if end in by_end and by_end[end].fy.startswith("FY"):
             continue
+        if end in by_end and not by_end[end].fy.startswith("FY"):
+            # A quarter end is not an annual year.
+            pass
         accession = str(item.get("accn") or "")
         href = _index_url(cik, accession) if accession else history.filing_url
         value = Decimal(str(item["val"])) / Decimal("1000000")
-        row = YearRow(
-            period_end=end,
-            fy=_fy_label(end),
-            source_url=href,
-            revenue=Amount(value, "USD millions", href, "Revenue", end),
-        )
-        by_end[end] = row
+        if end in by_end and by_end[end].revenue is not None and by_end[end].fy.startswith("FY"):
+            continue
+        row = by_end.get(end)
+        if row is None or not row.fy.startswith("FY"):
+            row = YearRow(
+                period_end=end,
+                fy=_fy_label(end),
+                source_url=href,
+                revenue=Amount(value, "USD millions", href, "Revenue", end),
+            )
+            by_end[end] = row
+        elif row.revenue is None:
+            row.revenue = Amount(value, "USD millions", href, "Revenue", end)
 
-    def fill(concept: str, field: str, *, millions: bool = True, shares: bool = False) -> None:
-        for item in annual_points(concept):
-            end = str(item["end"])
+    def fill(concept: str, field: str, *, millions: bool = True, shares: bool = False, instant: bool = False) -> None:
+        for end, item in _latest_by_end(annual_points(concept, instant=instant)).items():
             row = by_end.get(end)
-            if row is None or getattr(row, field) is not None:
+            if row is None or not row.fy.startswith("FY"):
+                continue
+            if getattr(row, field) is not None and field != "diluted_eps":
+                continue
+            if field == "diluted_eps" and row.diluted_eps is not None and row.source_url == history.filing_url:
                 continue
             accession = str(item.get("accn") or "")
             href = _index_url(cik, accession) if accession else row.source_url
@@ -410,6 +615,10 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
                 amount = Amount(raw / Decimal("1000000"), "USD millions", href, concept, end)
             else:
                 amount = Amount(raw, str(item.get("unit") or "USD"), href, concept, end)
+            if field == "diluted_eps" and row.diluted_eps is not None:
+                # Prefer the newest 10-K comparative so a split stays on one basis.
+                if str(item.get("filed") or "") < "0000":
+                    continue
             setattr(row, field, amount)
 
     fill("GrossProfit", "gross_profit")
@@ -419,12 +628,19 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
     fill("NetCashProvidedByUsedInOperatingActivities", "operating_cash_flow")
     fill("PaymentsToAcquirePropertyPlantAndEquipment", "capex")
     fill("WeightedAverageNumberOfDilutedSharesOutstanding", "diluted_shares", shares=True)
-    fill("CashAndCashEquivalentsAtCarryingValue", "cash")
-    fill("LongTermDebt", "debt")
-    fill("AssetsCurrent", "current_assets")
-    fill("LiabilitiesCurrent", "current_liabilities")
-    fill("StockholdersEquity", "equity")
-    years = [by_end[end] for end in sorted(by_end)][-5:]
+    fill("CashAndCashEquivalentsAtCarryingValue", "cash", instant=True)
+    fill("LongTermDebt", "debt", instant=True)
+    fill("AssetsCurrent", "current_assets", instant=True)
+    fill("LiabilitiesCurrent", "current_liabilities", instant=True)
+    fill("StockholdersEquity", "equity", instant=True)
+    annual = [by_end[end] for end in sorted(by_end) if by_end[end].fy.startswith("FY")]
+    quarter = history.quarter
+    if history.form == "10-Q":
+        quarters = [row for row in history.years if row.fy.startswith("Quarter")]
+        quarter = quarters[-1] if quarters else quarter
+        years = annual[-5:] if annual else history.years[-5:]
+    else:
+        years = [by_end[end] for end in sorted(by_end)][-5:]
     for row in years:
         ocf = _usd_millions(row.operating_cash_flow)
         capex = _usd_millions(row.capex)
@@ -436,7 +652,16 @@ def merge_companyfacts(history: History, payload: dict, *, cik: str) -> History:
                 "FreeCashFlow",
                 row.period_end,
             )
-    return replace(history, years=years, cik=cik or history.cik)
+    _drop_mixed_eps(years)
+    ttm = _ttm_row(gaap, history.filing_url) if history.form == "10-Q" else None
+    merged = replace(
+        history,
+        years=years,
+        cik=cik or history.cik,
+        quarter=quarter,
+        ttm=ttm,
+    )
+    return normalize_history(merged)
 
 
 def companyfacts_url(cik: str) -> str:

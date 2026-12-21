@@ -89,6 +89,9 @@ def _history_for(loaded, facts_payload):
         try:
             history = merge_companyfacts(history, facts_payload, cik=loaded.cik)
         except Exception:
+            history.facts_note = (
+                "Earlier annual figures from company facts on sec.gov could not be added."
+            )
             return history
     return history
 

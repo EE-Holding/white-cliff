@@ -1205,7 +1205,7 @@ def test_chrome_submits_setup_search_pick_and_erase(monkeypatch, tmp_path):
             """,
         )
         result = _wait_text(page, "$478,834 million")
-        assert "14,532,259 thousand shares" in result
+        assert "14.53 billion shares" in result
         assert "48.8%" in result
         assert "did not accept" not in result
         try:

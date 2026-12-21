@@ -7,6 +7,7 @@ import re
 
 from white_cliff.advice import advice_reason
 from white_cliff.prices import is_price_text
+from white_cliff.redact import contains_personal
 from white_cliff.wording import banned_term
 
 _TAG = re.compile(r"<[^>]+>")
@@ -55,6 +56,8 @@ def _sentences(text: str) -> list[str]:
 
 
 def _usable(sentence: str) -> bool:
+    if contains_personal(sentence):
+        return False
     if advice_reason(sentence):
         return False
     if is_price_text(sentence):
@@ -114,10 +117,10 @@ def key_risks(raw: str) -> list[str]:
         if sentence in risks:
             continue
         risks.append(sentence)
-        if len(risks) == 5:
+        if len(risks) == 3:
             break
     if len(risks) < 3:
         risks.append(
             "The latest Form 10-K Item 1A lists factors that can affect sales, costs, cash, and operations."
         )
-    return risks[:5]
+    return risks[:3]

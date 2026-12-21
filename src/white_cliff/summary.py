@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
-from white_cliff.history import History, YearRow, _usd_millions
+from white_cliff.history import History, YearRow, _usd_millions, raw_shares, shown_shares
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,8 @@ def _margin(part, revenue) -> Decimal | None:
 
 
 def summary_for(history: History) -> Summary:
-    years = history.years
+    annual = [year for year in history.years if year.fy.startswith("FY")]
+    years = annual or history.years
     positive: list[str] = []
     pressure: list[str] = []
     if len(years) >= 2:
@@ -96,14 +97,14 @@ def summary_for(history: History) -> Summary:
                 f"Free cash flow was positive at {_money(latest.fcf)} ({yoy_text}) "
                 f"and exceeded reported net income ({_money(latest.net_income)})."
             )
-        s_end = latest.diluted_shares.value if latest.diluted_shares else None
-        s_start = first.diluted_shares.value if first.diluted_shares else None
+        s_end = raw_shares(latest.diluted_shares)
+        s_start = raw_shares(first.diluted_shares)
         if s_end is not None and s_start is not None and s_start != 0:
             change = _pct(s_end, s_start)
             if change is not None and change < Decimal("-1"):
                 positive.append(
                     f"Diluted average share count declined {abs(change)}% over {n} years "
-                    f"(from {s_start:,.0f} to {s_end:,.0f} shares)."
+                    f"(from {shown_shares(first.diluted_shares)} to {shown_shares(latest.diluted_shares)})."
                 )
         cash = _usd_millions(latest.cash)
         debt = _usd_millions(latest.debt)

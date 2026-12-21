@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from white_cliff.charts import bar_chart, debt_chart, line_chart
 from white_cliff.disclaimer import ISSUE_URL
-from white_cliff.history import History, YearRow, _usd_millions
+from white_cliff.history import History, YearRow, _usd_millions, raw_shares, raw_usd, shown_shares
 from white_cliff.narrative import business_description, key_risks
 from white_cliff.pills import (
     cash_debt_pill,
@@ -36,6 +36,8 @@ def _shown(amount) -> str:
     from white_cliff.present import shown_amount
 
     unit = amount.unit
+    if unit.lower().startswith("shares"):
+        return shown_shares(amount)
     raw = f"{amount.value} {unit}"
     return shown_amount(raw)
 
@@ -121,18 +123,26 @@ def render_report(history: History, *, company: str, filing_url: str) -> str:
     parts.append('<section class="snapshot" id="snapshot">')
     parts.append("<h2>Company Snapshot</h2>")
     parts.append(f'<p class="business">{html.escape(description)}</p>')
+    parts.append(
+        f'<p><a href="{html.escape(source, quote=True)}">Item 1 on sec.gov</a></p>'
+    )
     parts.append(_short_note(history))
-    if latest:
+    if history.facts_note:
+        parts.append(f'<p class="note">{html.escape(history.facts_note)}</p>')
+    snapshot = history.quarter if history.form == "10-Q" and history.quarter else latest
+    if snapshot:
         parts.append('<div class="scale">')
-        parts.append(f"<p>Revenue {_link(latest.revenue)}</p>")
-        parts.append(f"<p>Net income {_link(latest.net_income)}</p>")
-        parts.append(f"<p>Free cash flow {_link(latest.fcf) if latest.fcf else 'not calculated'}</p>")
+        if history.form == "10-Q":
+            parts.append(f"<p>{html.escape(snapshot.fy)}</p>")
+        parts.append(f"<p>Revenue {_link(snapshot.revenue)}</p>")
+        parts.append(f"<p>Net income {_link(snapshot.net_income)}</p>")
+        parts.append(f"<p>Free cash flow {_link(snapshot.fcf) if snapshot.fcf else 'not calculated'}</p>")
         parts.append(
-            f"<p>Cash vs. total debt {_link(latest.cash)} vs {_link(latest.debt)}</p>"
+            f"<p>Cash vs. total debt {_link(snapshot.cash)} vs {_link(snapshot.debt)}</p>"
         )
-        if latest.period_end_shares:
+        if snapshot.period_end_shares:
             parts.append(
-                f'<p class="big">Shares at period end {_link(latest.period_end_shares)}</p>'
+                f'<p class="big">Shares at period end {_link(snapshot.period_end_shares)}</p>'
             )
         parts.append("</div>")
     parts.append("</section>")
@@ -204,7 +214,7 @@ def _pillar_growth(history: History) -> str:
                 "Revenue",
                 (
                     "Sales for the quarter, compared with the same quarter a year earlier."
-                    if history.form == "10-Q"
+                    if latest.fy.startswith("Quarter")
                     else "Sales for the year, compared with the prior year and the multi-year rate."
                 ),
                 _link(latest.revenue),
@@ -493,26 +503,51 @@ def _pillar_strength(history: History) -> str:
     return "\n".join(body)
 
 
+def _valuation_basis(history: History) -> tuple[YearRow | None, str, bool]:
+    if history.form != "10-Q":
+        latest = history.latest
+        return latest, latest.fy if latest else "the latest year", True
+    if history.ttm and (history.ttm.revenue or history.ttm.diluted_eps):
+        return history.ttm, "trailing four quarters", True
+    annual = [year for year in history.years if year.fy.startswith("FY")]
+    if annual:
+        row = annual[-1]
+        return row, f"{row.fy} 10-K", True
+    return None, "", False
+
+
 def _pillar_value(history: History, company: str) -> str:
-    latest = history.latest
-    fy = latest.fy if latest else "the latest year"
-    form_name = "Form 10-Q" if history.form == "10-Q" else "Form 10-K"
+    basis, fy, annual_ok = _valuation_basis(history)
+    shares_row = history.quarter if history.form == "10-Q" and history.quarter else history.latest
+    shares = raw_shares(shares_row.period_end_shares) if shares_row else None
+    revenue_usd = raw_usd(basis.revenue) if basis else None
+    fcf_usd = raw_usd(basis.fcf) if basis else None
     payload = {
-        "eps": str(latest.diluted_eps.value) if latest and latest.diluted_eps else "",
-        "shares": str(latest.period_end_shares.value) if latest and latest.period_end_shares else "",
-        "shares_unit": latest.period_end_shares.unit if latest and latest.period_end_shares else "shares",
-        "fcf": str(latest.fcf.value) if latest and latest.fcf else "",
-        "revenue": str(latest.revenue.value) if latest and latest.revenue else "",
-        "ni": str(latest.net_income.value) if latest and latest.net_income else "",
+        "eps": str(basis.diluted_eps.value) if annual_ok and basis and basis.diluted_eps else "",
+        "shares": str(shares) if shares is not None else "",
+        "shares_unit": "shares",
+        "fcf": str(basis.fcf.value) if annual_ok and basis and basis.fcf else "",
+        "fcf_usd": str(fcf_usd) if annual_ok and fcf_usd is not None else "",
+        "revenue": str(basis.revenue.value) if annual_ok and basis and basis.revenue else "",
+        "revenue_usd": str(revenue_usd) if annual_ok and revenue_usd is not None else "",
+        "ni": str(basis.net_income.value) if annual_ok and basis and basis.net_income else "",
         "fy": fy,
-        "ni_shown": _shown_fcf_like(latest.net_income) if latest else "",
+        "annual": annual_ok,
+        "ni_shown": _shown_fcf_like(basis.net_income) if annual_ok and basis else "",
     }
     blob = html.escape(json.dumps(payload), quote=True)
-    empty = (
-        f"Optional: enter any share price above to see Market Cap, P/E, P/FCF, and Price/Sales "
-        f"using {html.escape(company)}'s {html.escape(fy)} {html.escape(form_name)} figures. "
-        "Pillars 1–4 do not need a share price."
-    )
+    if annual_ok:
+        form_name = "Form 10-K" if history.form != "10-Q" else "annual"
+        empty = (
+            f"Optional: enter any share price above to see Market Cap, P/E, P/FCF, and Price/Sales "
+            f"using {html.escape(company)}'s {html.escape(fy)} {form_name} figures. "
+            "Pillars 1–4 do not need a share price."
+        )
+    else:
+        empty = (
+            "Full-year figures are needed before P/E, Price/Sales, and P/FCF can be calculated. "
+            "A single quarter is not used for those annual ratios."
+        )
     return (
         '<section class="pillar" id="valuation"><h2>Valuation Context</h2>'
         '<p><label for="share-price">Enter a share price to see ratios</label></p>'
@@ -532,22 +567,29 @@ def _pillar_value(history: History, company: str) -> str:
         "function num(v){var n=parseFloat(v);return isFinite(n)?n:null;}"
         "function show(){"
         "var price=num(box.value);"
-        "if(!price||price<=0){out.hidden=true;if(empty)empty.hidden=false;return;}"
+        "if(!price||!(price>0)){out.hidden=true;if(empty)empty.hidden=false;return;}"
         "if(empty)empty.hidden=true;out.hidden=false;"
         "var shares=num(data.shares)||0;"
         "if((data.shares_unit||'').indexOf('thousand')!==-1)shares=shares*1000;"
         "if((data.shares_unit||'').indexOf('million')!==-1)shares=shares*1000000;"
         "if((data.shares_unit||'').indexOf('billion')!==-1)shares=shares*1000000000;"
         "var cap=price*shares;"
-        "var html='<p>Market value (Market cap): $'+cap.toLocaleString()+'</p>';"
+        "function money(n){var sign=n>0||n===0?'':'−';var v=Math.abs(n);"
+        "if(v>1e12||v===1e12)return sign+'$'+(v/1e12).toFixed(2)+' trillion';"
+        "if(v>1e9||v===1e9)return sign+'$'+(v/1e9).toFixed(1)+' billion';"
+        "if(v>1e6||v===1e6)return sign+'$'+Math.round(v/1e6)+' million';"
+        "return sign+'$'+Math.round(v);}"
+        "var html='<p>Market value (Market cap): '+money(cap)+'</p>';"
+        "if(data.annual===false){html+='<p>Full-year figures are needed before P/E, Price/Sales, and P/FCF can be calculated. A single quarter is not used for those annual ratios.</p>';out.innerHTML=html;return;}"
         "var eps=num(data.eps);var ni=num(data.ni);"
-        "if(!eps||eps<=0|| (ni!==null && ni<=0)){"
-        "html+='<p>Net income was '+(data.ni_shown||'')+' in '+data.fy+', so Price-to-Earnings (P/E) is not meaningful and is not calculated. Price-to-Sales and cash-flow figures remain available below.</p>';"
-        "}else{html+='<p>Price per $1 of profit (P/E): '+(price/eps).toFixed(2)+'</p>';}"
-        "var fcf=num(data.fcf);var rev=num(data.revenue);"
-        "if(!fcf||fcf<=0){html+='<p>Free cash flow was not above zero in '+data.fy+', so Price per $1 of free cash flow (P/FCF) is not meaningful and is not calculated.</p>';}"
-        "else{html+='<p>Price per $1 of free cash flow (P/FCF): '+(cap/(fcf*1000000)).toFixed(2)+'</p>';}"
-        "if(rev){html+='<p>Price per $1 of sales (Price/Sales): '+(cap/(rev*1000000)).toFixed(2)+'</p>';}"
+        "if(!eps||!(eps>0)||(ni!==null&&!(ni>0))){"
+        "var niText=data.ni_shown||'not tagged';"
+        "html+='<p>Net income was '+niText+' in '+data.fy+', so Price-to-Earnings (P/E) is not meaningful and is not calculated. Price-to-Sales and cash-flow figures remain available below.</p>';"
+        "}else{html+='<p>Price per $1 of profit (P/E): '+(price/eps).toFixed(2)+' using '+data.fy+'.</p>';}"
+        "var fcf=num(data.fcf_usd);var rev=num(data.revenue_usd);"
+        "if(!fcf||!(fcf>0)){html+='<p>Free cash flow was not above zero in '+data.fy+', so Price per $1 of free cash flow (P/FCF) is not meaningful and is not calculated.</p>';}"
+        "else{html+='<p>Price per $1 of free cash flow (P/FCF): '+(cap/fcf).toFixed(2)+'</p>';}"
+        "if(rev){html+='<p>Price per $1 of sales (Price/Sales): '+(cap/rev).toFixed(2)+'</p>';}"
         "out.innerHTML=html;"
         "}"
         "box.addEventListener('input',show);"

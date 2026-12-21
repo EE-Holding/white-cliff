@@ -597,7 +597,7 @@ def test_the_share_count_fits_at_360px(tmp_path):
             page,
             """(() => {
               const link = [...document.querySelectorAll('.big a.figure')]
-                .find((item) => item.textContent.includes('24,285 million shares'));
+                .find((item) => item.textContent.includes('24.10 billion shares'));
               const shown = link.getBoundingClientRect();
               const root = document.documentElement;
               return {
@@ -616,7 +616,7 @@ def test_the_share_count_fits_at_360px(tmp_path):
         if not stderr_file.closed:
             stderr_file.close()
     assert box["viewport"] == 360
-    assert "24,285 million shares" in box["text"]
+    assert "24.10 billion shares" in box["text"]
     assert box["scroll"] <= box["client"] + 1
     assert box["right"] <= box["viewport"] + 1
 
@@ -674,7 +674,7 @@ def test_pages_do_not_scroll_sideways(tmp_path):
                     ready = _eval(page, "document.readyState === 'complete' && document.body !== null")
                     if href == target and ready:
                         if name != "result" or _eval(
-                            page, "document.body.innerText.includes('14,532,259')"
+                            page, "document.body.innerText.includes('14.53 billion shares')"
                         ):
                             loaded = True
                             break
@@ -687,7 +687,7 @@ def test_pages_do_not_scroll_sideways(tmp_path):
                     """(() => {
                       const root = document.documentElement;
                       const link = [...document.querySelectorAll('.big a.figure')]
-                        .find((item) => item.textContent.indexOf('14,532,259') === 0);
+                        .find((item) => item.textContent.indexOf('14.53') === 0);
                       let share = null;
                       if (link) {
                         const text = link.textContent;
@@ -727,7 +727,7 @@ def test_pages_do_not_scroll_sideways(tmp_path):
     assert problems == []
     for width in widths:
         share = figure[width]
-        assert share["text"].startswith("14,532,259 ")
+        assert share["text"].startswith("14.53 ")
         assert share["numberLines"] == 1
         if width <= 480:
             assert share["fontSize"] == "36px"
